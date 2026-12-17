@@ -1,0 +1,16 @@
+/data/
+/logs/
+/backups/
+/verify-local/
+/target/
+/orbit.jar
+/Orbit-*.json
+/orbit-*.json
+*.mv.db
+*.trace.db
+*.log
+.env
+.env.*
+.idea/
+.vscode/
+*.iml

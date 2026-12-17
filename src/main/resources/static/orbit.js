@@ -1,0 +1,530 @@
+
+'use strict';
+/* ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ */
+const icons={"BookOpen":"<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>","ScanLine":"<path d=\"M3 7V5a2 2 0 0 1 2-2h2\"/><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"/><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"/><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"/><path d=\"M7 12h10\"/>","FileText":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","Calculator":"<rect width=\"16\" height=\"20\" x=\"4\" y=\"2\" rx=\"2\"/><line x1=\"8\" x2=\"16\" y1=\"6\" y2=\"6\"/><line x1=\"16\" x2=\"16\" y1=\"14\" y2=\"18\"/><path d=\"M16 10h.01\"/><path d=\"M12 10h.01\"/><path d=\"M8 10h.01\"/><path d=\"M12 14h.01\"/><path d=\"M8 14h.01\"/><path d=\"M12 18h.01\"/><path d=\"M8 18h.01\"/>","Headset":"<path d=\"M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z\"/><path d=\"M21 16v2a4 4 0 0 1-4 4h-5\"/>","Boxes":"<path d=\"M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z\"/><path d=\"m7 16.5-4.74-2.85\"/><path d=\"m7 16.5 5-3\"/><path d=\"M7 16.5v5.17\"/><path d=\"M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z\"/><path d=\"m17 16.5-5-3\"/><path d=\"m17 16.5 4.74-2.85\"/><path d=\"M17 16.5v5.17\"/><path d=\"M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z\"/><path d=\"M12 8 7.26 5.15\"/><path d=\"m12 8 4.74-2.85\"/><path d=\"M12 13.5V8\"/>","CodeXml":"<path d=\"m18 16 4-4-4-4\"/><path d=\"m6 8-4 4 4 4\"/><path d=\"m14.5 4-5 16\"/>","LayoutDashboard":"<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>","Layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","Inbox":"<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/>","ChartNoAxesCombined":"<path d=\"M12 16v5\"/><path d=\"M16 14v7\"/><path d=\"M20 10v11\"/><path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\"/><path d=\"M4 18v3\"/><path d=\"M8 14v7\"/>","ChevronsUpDown":"<path d=\"m7 15 5 5 5-5\"/><path d=\"m7 9 5-5 5 5\"/>","Search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","Plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","Database":"<ellipse cx=\"12\" cy=\"5\" rx=\"9\" ry=\"3\"/><path d=\"M3 5V19A9 3 0 0 0 21 19V5\"/><path d=\"M3 12A9 3 0 0 0 21 12\"/>","HardDrive":"<path d=\"M10 16h.01\"/><path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/><path d=\"M21.946 12.013H2.054\"/><path d=\"M6 16h.01\"/>","PanelLeft":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>","ChevronRight":"<path d=\"m9 18 6-6-6-6\"/>","LockKeyhole":"<circle cx=\"12\" cy=\"16\" r=\"1\"/><rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M7 10V7a5 5 0 0 1 10 0v3\"/>","ArrowUpRight":"<path d=\"M7 7h10v10\"/><path d=\"M7 17 17 7\"/>","Sun":"<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/>","Moon":"<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\"/>","SquarePen":"<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"/><path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\"/>","Activity":"<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>","MessageCircleMore":"<path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\"/><path d=\"M8 12h.01\"/><path d=\"M12 12h.01\"/><path d=\"M16 12h.01\"/>","Flag":"<path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\"/>","ChevronLeft":"<path d=\"m15 18-6-6 6-6\"/>","Diamond":"<path d=\"M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41l-7.59-7.59a2.41 2.41 0 0 0-3.41 0Z\"/>","ChartNoAxesGantt":"<path d=\"M6 5h12\"/><path d=\"M4 12h10\"/><path d=\"M12 19h8\"/>","List":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","CircleDashed":"<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>","Columns3":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/><path d=\"M15 3v18\"/>","ArrowRight":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","Copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","Printer":"<path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><path d=\"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6\"/><rect x=\"6\" y=\"14\" width=\"12\" height=\"8\" rx=\"1\"/>","Pencil":"<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>","Link":"<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/><path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\"/>","Download":"<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>","Upload":"<path d=\"M12 3v12\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>","Check":"<path d=\"M20 6 9 17l-5-5\"/>","X":"<path d=\"M6 6l12 12M18 6 6 18\"/>","Presentation":"<path d=\"M2 3h20M4 3v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3M12 16v5M7 22l5-3 5 3\"/>","Globe":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M2 12h20M12 2q-8 10 0 20 8-10 0-20\"/>"};
+
+const EN=(()=>{try{return localStorage.getItem('orbit.lang')==='en'}catch{return false}})(),L=(zh,en)=>EN?en:zh;
+if (EN) document.documentElement.lang='en';
+function localizeExamples(d){
+ const m={"已完成 120 条问答评测，引用正确率从 82% 提升到 91%。":"Citation accuracy rose from 82% to 91% across 120 test questions.","客服试用前，验证常见问题的答案与引用是否一致。":"Check answers against the source manuals before the support pilot.","已完成报价规则梳理，整理出 50 份历史订单。":"Reviewed pricing rules and prepared 50 historical orders.","验证产线缺陷识别，重点排查反光场景的漏检。":"Validate defect detection on the line, particularly missed defects under glare.","复核首批缺陷样本，仍缺少强反光场景数据。":"Reviewed the first batch. High-glare examples are still missing.","已标记 6 类高风险条款，完成法务初审。":"Legal reviewed six categories of high-risk clauses.","核对合同金额、主体和日期等关键字段。":"Verify amounts, counterparties and dates in contracts.","用 50 份历史订单回测报价结果。":"Backtest quote accuracy on 50 historical orders.","让工单自动进入正确的负责人队列。":"Route support tickets to the correct queues.","完成 4 类工单的路由规则配置。":"Configured routing for four ticket categories.","请产线补充 30 张强反光样本":"Request 30 high-glare samples from Production","评测报告 v2 · 120 条":"Evaluation v2 · 120 questions","邀请售后组完成首批灰度试用":"Invite Support to run the pilot","与法务确认高风险条款清单":"Confirm high-risk clauses with Legal","确认业务需求与试点范围。":"Agreed on requirements and pilot scope.","在测试环境验证转派流程":"Test handoffs in staging","对照历史订单计算误差":"Measure variance against historical orders","对齐税率和计价单位。":"Aligned tax rates and units.","冻结首轮测试题集。":"Finalized the first test set.","确定质检样本范围。":"Defined the inspection sample set.","确定首批审核规则。":"Defined initial checks.","设备说明书自动翻译":"Machine manual translation","完成下一阶段验证":"Validate the next phase","梳理合同风险项。":"Mapped contract risks.","销售拜访纪要提取":"Sales visit summaries","图纸版本差异比对":"Engineering drawing comparison","采购邮件自动分类":"Procurement inbox triage","完成文档清洗。":"Cleaned source documents.","更新手册索引。":"Updated the manual index.","核对缺陷分类。":"Validated defect categories.","补充金额校验。":"Added amount checks.","梳理售后队列。":"Mapped support queues.","合同智能审核":"Contract Review","智能报价助手":"Pricing Assistant","历史订单回测":"Quote backtest","售后工单分流":"Support Routing","缺陷复核清单":"Defect review list","法务初审纪要":"Legal review notes","工单配置说明":"Routing reference","企业知识库":"Knowledge Copilot","回测样本表":"Backtest samples","灰度试用":"Pilot rollout","视觉质检":"Vision Inspection","样本复核":"Sample review","业务验收":"User acceptance","流程联调":"Integration tests","技术部":"Engineering","销售部":"Sales","工程部":"Operations","采购部":"Procurement"},dic=new Map(Object.entries(m).map(([zh,en])=>EN?[zh,en]:[en,zh]));
+ for (const p of [...d.projects,...d.requests]) for(const item of [p,...(p.logs||[])]) for(const k of ['name','source','goal','node','next','t','proof']) if(dic.has(item[k]))item[k]=dic.get(item[k]);
+}
+
+let meetingIDs=null,reviewing=false,onlyRisk=false;
+const $=id=>document.getElementById(id), dialog=$('modal'), main=$('main');
+const E=s=>String(s??'').replace(/[&<>"']/g,t=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[t]));
+const I=(name,size=17)=>`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||''}</svg>`;
+function B(action,text,icon='',cls='btn',hint=''){return `<button type="button" data-a="${action}" class="${cls}" ${hint?'title="'+E(hint)+'" aria-label="'+E(hint)+'"':''}>${icon?I(icon,cls==='ico'?17:16):''}${text}</button>`}
+const ico=(a,i,h)=>B(a,'',i,'ico',h), grey=t=>'<span class="small">'+E(t)+'</span>';
+const dt=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const date=d=>new Date(d+'T12:00:00'),today=()=>dt(),add=(d,n)=>{let v=date(d);v.setDate(v.getDate()+n);return dt(v)},ago=n=>add(today(),n),days=(a,b)=>Math.round((date(a)-date(b))/86400000),dayname=d=>'日一二三四五六'[date(d).getDay()],mon=d=>add(d,-((date(d).getDay()+6)%7)),short=d=>d?EN?date(d).toLocaleDateString('en-GB',{month:'short',day:'numeric'}):+d.slice(5,7)+'月'+ +d.slice(8)+'日':L("待定","TBD");
+const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&add(d,0)===d;
+const palette=['#6957ed','#397ff0','#f08a36','#0eb397','#a260df','#e05d83','#53708c'],glyphs=['BookOpen','ScanLine','FileText','Calculator','Headset','Boxes','CodeXml'];
+const status=[L('推进中','In progress'),L('待协调','Needs input'),L('已完成','Completed'),L('已搁置','On hold')],stateColor=['var(--green)','var(--gold)','var(--blue)','var(--muted)'],labels=[L('工作台','Overview'),L('我的项目','Projects'),L('需求池','Intake'),L('工作周报','Weekly report')],navicons=['LayoutDashboard','Layers','Inbox','ChartNoAxesCombined'];
+const last=p=>p.logs.at(-1),active=p=>last(p).s<2,orb=p=>`<span class="orb" style="--c:${palette[p.c]}">${I(glyphs[p.c],16)}</span>`;
+const tag=(name,color)=>`<span class="tag" style="--k:${color}"><span class="pip"></span>${E(name)}</span>`,badge=p=>tag(status[last(p).s],stateColor[last(p).s]);
+const empty=(txt,btn='')=>`<div class="empty">${I('Layers',26)}${txt}${btn}</div>`;
+let timer;
+function tell(msg){const x=$('notice');x.textContent=msg;x.className='show';clearTimeout(timer);timer=setTimeout(()=>x.className='',3300)}
+function key(){return Date.now().toString(36)+Math.random().toString(36).slice(2,9)}
+function blank(){return {version:2,projects:[],requests:[]}}
+function samples(){
+ let db=blank();
+ const items=[
+ ['企业知识库','灰度试用',-5,2,0,'客服试用前，验证常见问题的答案与引用是否一致。','邀请售后组完成首批灰度试用','已完成 120 条问答评测，引用正确率从 82% 提升到 91%。',0],
+ ['视觉质检','样本复核',-2,5,1,'验证产线缺陷识别，重点排查反光场景的漏检。','请产线补充 30 张强反光样本','复核首批缺陷样本，仍缺少强反光场景数据。',-1],
+ ['合同智能审核','业务验收',-4,1,0,'核对合同金额、主体和日期等关键字段。','与法务确认高风险条款清单','已标记 6 类高风险条款，完成法务初审。',0],
+ ['智能报价助手','历史订单回测',0,7,0,'用 50 份历史订单回测报价结果。','对照历史订单计算误差','已完成报价规则梳理，整理出 50 份历史订单。',-2],
+ ['售后工单分流','流程联调',2,8,0,'让工单自动进入正确的负责人队列。','在测试环境验证转派流程','完成 4 类工单的路由规则配置。',-3]];
+ const starts=[-20,-16,-14,-10,-7];
+ items.forEach(([name,node,start,end,s,goal,next,result,latest],c)=>{
+ const make=(d,t,st=0)=>({d:ago(d),s:st,t,next:st===1?next:'完成下一阶段验证',node,start:ago(start),due:ago(end),proof:''});
+ const logs=[make(starts[c],'确认业务需求与试点范围。')];
+ const past=[
+ [[-10,'完成文档清洗。'],[-6,'冻结首轮测试题集。'],[-3,'更新手册索引。']],
+ [[-9,'确定质检样本范围。'],[-4,'核对缺陷分类。']],
+ [[-8,'梳理合同风险项。'],[-5,'确定首批审核规则。'],[-2,'补充金额校验。']],
+ [[-6,'对齐税率和计价单位。']],
+ [[-5,'梳理售后队列。']]];
+ for(const [d,t] of past[c])logs.push(make(d,t,[-10,-8,-5,-4].includes(d)?1:0));
+ const log=make(latest,result,s);log.next=next;log.proof=['评测报告 v2 · 120 条','缺陷复核清单','法务初审纪要','回测样本表','工单配置说明'][c];
+ logs.push(log);db.projects.push({id:key(),owner:["Maya Chen","Liam Park","Iris Lin","Alex Wu","Amir Patel"][c],c,name,goal,links:'',logs});
+ });
+ ['设备说明书自动翻译','销售拜访纪要提取','图纸版本差异比对','采购邮件自动分类'].forEach((name,i)=>db.requests.push({id:key(),name,source:['技术部','销售部','工程部','采购部'][i],d:ago(-i-1),priority:[0,1,1,2][i],notes:'',state:0,project:''}));
+ return db;
+}
+let readable=true;
+const get=k=>{try{return localStorage.getItem('orbit.'+k)}catch{return null}},put=(k,v)=>localStorage.setItem('orbit.'+k,v);
+let space=sessionStorage.getItem('orbit.demo')==='yes'?'demo':'mine',db,raw,tab=0,offset=0,view=0,projectMode=0,filter='all',pool=0,week=mon(today()),proofs=false,backup=null,storageError=false;
+const mine=()=>space==='mine',dataKey=()=>space+'.v2',requests=()=>db.requests.filter(x=>x.state===0);
+const ongoing=()=>db.projects.filter(active),news=()=>db.projects.flatMap(p=>p.logs.map((l,j)=>({p,l,j}))).filter(x=>x.l.t).sort((a,b)=>b.l.d.localeCompare(a.l.d)||b.j-a.j);
+const pending=p=>active(p)&&last(p).due&&last(p).due<=ago(6);
+function validate(x){
+ const str=(...u)=>u.every(v=>typeof v==='string'),ids=new Set(),fail=()=>{throw Error(L('备份格式不正确，已保留原数据。','Invalid backup. Existing data is unchanged.'))};
+ const id=v=>{if(!/^[a-z0-9]{1,60}$/.test(v)||!str(v)||ids.has(v))fail();ids.add(v)};
+ if(!x||x.version!==2||!Array.isArray(x.projects)||!Array.isArray(x.requests))fail();
+ for(const p of x.projects){id(p.id);if(p.owner!==undefined&&!str(p.owner)||!str(p.name,p.goal,p.links)||!Number.isInteger(p.c)||!palette[p.c]||!Array.isArray(p.logs)||!p.logs.length)fail();
+ let prev='';for(const a of p.logs){
+ if(!str(a.d,a.t,a.next,a.node,a.start,a.due,a.proof)||!valid(a.d)||a.d<prev||!Number.isInteger(a.s)||!status[a.s]||a.start&&!valid(a.start)||a.due&&!valid(a.due))fail();prev=a.d}}
+ for(const r of x.requests){id(r.id);if(!str(r.name,r.source,r.notes,r.project)||r.project&&!x.projects.some(p=>p.id===r.project)||![0,1,2].includes(r.priority)||![0,1,2].includes(r.state)||!valid(r.d))fail()}
+ return x;
+}
+const logo='<svg width="31" height="31" viewBox="0 0 32 32" fill="none"><g transform="rotate(-35 16 16)"><ellipse cx="16" cy="16" rx="15" ry="8.6" stroke="currentColor" stroke-width="3.7"/><circle cx="16" cy="16" r="4.3" fill="currentColor"/></g><circle cx="26.5" cy="5.7" r="3.6" fill="currentColor" stroke="var(--rail)" stroke-width="1.5"/></svg>';
+function frame(){
+ $('side').innerHTML=`<div class="brand row">${logo}Orbit</div><div>${B('spaces','<span class="square">'+I('Boxes',15)+'</span><span class="grow" style="text-align:left">'+(mine()?L('我的空间','My workspace'):L('演示空间','Demo workspace'))+'</span>'+I('ChevronsUpDown',15),'','space')}
+ ${B('search',L('搜索<span class="grow"></span><kbd>Ctrl K</kbd>','Search<span class="grow"></span><kbd>Ctrl K</kbd>'),'Search','find')}
+ ${labels.map((n,i)=>B('page:'+i,n+(i===2&&requests().length?'<span class="grow"></span><span class="miniCount">'+requests().length+'</span>':''),navicons[i],'nav '+(tab===i?'on':''))).join('')}
+ <div class="cap apart">${L("进行中的项目","Active projects")} ${ico('new','Plus',L('新建项目','New project'))}</div>
+ ${ongoing().slice(0,9).map(p=>`<button class="nav shortcut" style="--c:${palette[p.c]}" data-a="detail:${p.id}">${I(glyphs[p.c],16)}<span class="clip">${E(p.name)}</span></button>`).join('')||L('<div class="small" style="padding:0 12px">还没有进行中的项目</div>','<div class="small" style="padding:0 12px">No active projects</div>')}</div>
+ <div class="leftbottom">${B("review",L("会议视图","Present"),"Presentation","nav")}${B('data',L('数据与备份','Data & backups'),'Database','nav')}<div class="saved row ${!readable||storageError?'urgent':''}">${I('HardDrive',15)}${!readable||storageError?L('存储不可用','Storage unavailable'):(mine()?backedUp?L('本机数据库','Local database')+' · v'+revision:L('需检查备份','Check backups'):L('演示 · 浏览器','Demo · Browser'))}</div></div>`;
+ const dark=document.documentElement.classList.contains('dark');
+ $('top').innerHTML=`<div class="row">${ico('menu','PanelLeft',L('展开或收起导航','Toggle sidebar'))}<span class="vline"></span><span class="faint hideM">${L("项目空间","Workspace")}</span><span class="hideM faint">${I('ChevronRight',14)}</span><b>${labels[tab]}</b></div>
+ <div class="righttools">${langButton()}${mine()?B('spaces',L('本地空间','Local workspace'),'LockKeyhole','quiet'):B('mine',L('启用我的空间','Use my workspace'),'ArrowUpRight','mode')}
+ <span class="vline"></span>${ico('theme',dark?'Sun':'Moon',dark?L('浅色模式','Light mode'):L('深色模式','Dark mode'))}${B('spaces',mine()?L('我','Me'):L('演','D'),'','avatar',L('切换空间','Switch workspace'))}</div>`;
+}
+function head(title,btns){return `<div class="apart heading"><h1>${title}</h1><div class="righttools">${btns}</div></div>`}
+const actions=()=>B('log',L('记进展','Add update'),'SquarePen','btn')+B('new',L('新建项目','New project'),'Plus','btn primary');
+const seg=(names,sel,prefix,ii=[])=>`<div class="seg">${names.map((name,j)=>B(prefix+':'+j,name,ii[j],j===sel?'picked':'')).join('')}</div>`;
+function spark(a,num){
+ const top=Math.max(...a,1),pts=a.map((v,i)=>[i*110/(a.length-1),29-v*23/top]);
+ let d='M'+pts[0].join(' ');
+ for(let i=1;i<pts.length;i++){let [x,y]=pts[i],[x0,y0]=pts[i-1],x1=(x+x0)/2;d+=' Q'+((x0+x1)/2)+' '+y0+' '+x1+' '+((y+y0)/2)+' T'+x+' '+y}
+ return `<svg class="spark" viewBox="0 0 112 34" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="g${num}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".19"/><stop offset="1" stop-color="currentColor" stop-opacity=".01"/></linearGradient></defs><path d="${d} V34 H0Z" fill="url(#g${num})"/><path d="${d}" stroke="currentColor" fill="none" stroke-width="2.1" stroke-linecap="round"/></svg>`
+}
+function metrics(){
+ const live=ongoing(),feed=news();
+ const sets=[[L('进行中项目','Active projects'),'Layers',live.length,'#705bee','all',L('近 14 天的活跃项目数','Active projects by day · last 14 days')],[L('本周进展','Updates this week'),'Activity',feed.filter(x=>x.l.d>=mon(today())&&x.l.d<=today()).length,'#3684ef','feed',L('近 14 天的滚动三日进展条数','Rolling three-day updates over the past 14 days')],[L('待协调','Needs input'),'MessageCircleMore',live.filter(p=>last(p).s===1).length,'#ee8e33','wait',L('近 14 天每日等待协调的项目数','Projects awaiting input · last 14 days')],[L('7 天内到期','Due in 7 days'),'Flag',live.filter(p=>pending(p)&&last(p).due>=today()).length,'#0bab89','due',L('未来 14 天的每日节点数','Milestones due by day · next 14 days')]];
+ return '<div class="metrics">'+sets.map(([name,icon,n,color,a,title],i)=>{
+ const vals=Array.from({length:14},(_,j)=>{
+ const d=ago(i===3?j:j-13);
+ if(i===1)return feed.filter(x=>x.l.d<=d&&x.l.d>add(d,-3)).length;
+ if(i===3)return live.filter(p=>last(p).due===d).length;
+ return db.projects.filter(p=>{const r=p.logs.filter(z=>z.d<=d).at(-1);return r&&(i===0?r.s<2:r.s===1)}).length});
+ return `<button class="metric panel" style="--c:${color}" data-a="metric:${a}" title="${title}"><div class="row"><span class="chipicon">${I(icon,16)}</span>${name}</div><div class="apart"><strong>${n}</strong>${spark(vals,i)}</div></button>`}).join('')+'</div>';
+}
+const nDays=()=>innerWidth<600?7:innerWidth<1110?10:15;
+function timeline(list){
+ const n=nDays(),start=ago(offset-(n===7?2:5)),dd=Array.from({length:n},(_,i)=>add(start,i)),end=dd.at(-1);
+ const title=start.slice(0,7)===end.slice(0,7)?EN?date(start).toLocaleDateString('en-US',{month:'short',year:'numeric'}):start.slice(0,4)+'年'+Number(start.slice(5,7))+'月':short(start)+' – '+short(end);
+ const controls=`<div class="row period">${ico('back','ChevronLeft',L('向前一周','Previous week'))}<b>${title}</b>${ico('forward','ChevronRight',L('向后一周','Next week'))+B('today',L('今天','Today'),'','btn')}</div>`;
+ const bar=p=>{
+ const l=last(p);if(!l.due)return B('edit:'+p.id,L('添加计划日期','Schedule'),'Plus','offdate');
+ const a=l.start||l.due,left=Math.max(0,days(a,start)),right=Math.min(n,days(l.due,start)+1);
+ if(right<=left)return B('locate:'+p.id,short(l.due)+(a>end?' →':' ←'),'','offdate');
+ return `<button class="bar ${a<start?'sl':''} ${l.due>end?'sr':''}" data-a="detail:${p.id}" title="${E(p.name+' · '+(l.node||l.next)+'　'+a+' — '+l.due)}" style="--c:${palette[p.c]};--left:calc(${left/n*100}% + 3px);--w:calc(${(right-left)/n*100}% - 6px)"><span class="clip">${E(l.node||l.next||p.name)}</span>${l.due<=end?I('Diamond',10):''}</button>`;
+ };
+ return `<section class="panel"><div class="panelhead apart"><div class="row"><h2>${L("项目排期","Roadmap")}</h2><span class="vline hideM"></span>${seg([L('时间线','Timeline'),L('列表','List')],view,'view',['ChartNoAxesGantt','List'])}</div>${view?'':controls}</div>
+ ${!list.length?empty(L('添加一个项目，安排第一个交付节点。','Start by scheduling your first project milestone.'),B('new',L('新建项目','New project'),'Plus','btn primary')):view?table(list):
+ `<div class="chart" style="--n:${n}"><div class="names"><div class="thead"><span>${L("项目名称","Project")}</span><span class="hideM tabOwner">${L("负责人","Owner")}</span><span class="hideM">${L("状态","Status")}</span></div>${list.map(p=>`<button class="pname" title="${E(p.name)}" data-a="detail:${p.id}"><span class="row grow">${orb(p)}<span class="clip grow">${E(p.name)}</span></span><span class="hideM tabOwner">${owner(p,false)}</span><span class="hideM">${badge(p)}</span></button>`).join('')}</div>
+ <div class="dates"><div class="days">${dd.map(d=>`<div class="day ${d===today()?'now':''}">${EN?date(d).toLocaleDateString("en-GB",{weekday:"short"}):"周"+dayname(d)}<b>${+d.slice(8)}</b></div>`).join('')}</div>
+ <div class="grid">${dd.map(d=>`<div class="${['六','日'].includes(dayname(d))?'weekend':''} ${d===today()?'todayline':''}"></div>`).join('')}</div>
+ ${list.map(p=>'<div class="rowbar">'+bar(p)+'</div>').join('')}</div></div>`}</section>`;
+}
+function feedHTML(items){
+ return items.map(({p,l})=>`<button class="entry" data-a="detail:${p.id}">${orb(p)}<div class="grow"><div class="apart"><b class="clip">${E(p.name)}</b><time>${when(l.d)}</time></div><p class="clip">${E(l.t)}</p></div></button>`).join('')||empty(L('暂无进展记录','No updates yet'));
+}
+function when(d){return d===today()?L('今天','Today'):d===ago(-1)?L('昨天','Yesterday'):d===ago(1)?L('明天','Tomorrow'):short(d)}
+function todoHTML(list){
+ return list.map(p=>{const a=last(p);return `<button class="entry todo" data-a="log:${p.id}">${I('CircleDashed',16)}<span class="grow"><b class="clip">${E(a.next||a.node||L('补充下一步','Define the next step'))}</b><small class="clip">${E(p.name)}</small></span><span class="due ${a.due&&a.due<today()?'urgent':''}">${a.due&&a.due<today()?L('逾期 ','Overdue ')+days(today(),a.due)+L(' 天',' days'):when(a.due)}</span></button>`}).join('')||empty(L('暂时没有待跟进事项','No follow-ups'));
+}
+const sorted=()=>ongoing().sort((a,b)=>(last(a).due||'z').localeCompare(last(b).due||'z'));
+function home(){
+ if(mine()&&!db.projects.length)return head(L('项目概览','Project portfolio'),B('new',L('新建项目','New project'),'Plus','btn primary'))+metrics()+firstUse();
+ const section=(name,a,html)=>`<section class="panel"><div class="panelhead apart"><h2>${name}</h2>${B(a,L('查看全部 ','View all ')+I('ChevronRight',13),'','quiet')}</div><div class="entries">${html}</div></section>`;
+ return head(L('项目概览','Project portfolio'),B('review',L('会议视图','Present'),'Presentation','quiet hideM')+actions())+metrics()+timeline(ongoing())+'<div class="bottom">'+section(L('最近进展','Recent updates'),'feed',feedHTML(news().slice(0,4)))+section(L('待跟进','Next actions'),'todo',todoHTML(sorted().slice(0,4)))+'</div>';
+}
+
+function table(ps){return `<div class="labels tableitem"><span>${L("项目名称","Project")}</span><span>${L("负责人","Owner")}</span><span>${L("状态","Status")}</span><span>${L("下一步","Next action")}</span><span>${L("节点日期","Due date")}</span></div>`+ps.map(p=>{
+ let l=last(p);return `<button class="tableitem" data-a="detail:${p.id}"><span class="row">${orb(p)}<b class="clip">${E(p.name)}</b></span>${owner(p)}${badge(p)}<span class="clip">${E(active(p)?l.next||l.node:l.t)}</span><span>${short(l.due)}</span></button>`}).join('')}
+function projects(){
+ const all=db.projects,filtered=all.filter(p=>filter==='all'?true:filter==='live'?active(p):filter==='due'?pending(p)&&last(p).due>=today():last(p).s===+filter);
+ const board=[0,1,2,3].map(s=>{
+ const items=filtered.filter(p=>last(p).s===s);
+ return s===3&&!items.length?'':`<section class="column" data-col="${s}"><div class="apart">${tag(status[s],stateColor[s])}<small>${items.length}</small></div>
+ ${items.map(p=>`<button class="procard panel" draggable="true" data-id="${p.id}" style="--c:${palette[p.c]}" data-a="detail:${p.id}"><div class="row">${orb(p)}<b class="clip grow">${E(p.name)}</b>${owner(p,false)}</div><p class="note pre">${E(active(p)?last(p).next||last(p).node:last(p).t)}</p><div class="apart small"><span class="clip">${E(last(p).node||L('未设节点','No milestone'))}</span><span>${short(last(p).due)}</span></div></button>`).join('')}</section>`}).join('');
+ return head(L('我的项目','Projects'),actions())+`<div class="filter apart">${seg([L('列表','List'),L('看板','Board')],projectMode,'pm',['List','Columns3'])}
+ <select id="pf" aria-label="筛选项目">${[['all',L('全部项目','All projects')],['live',L('所有进行项目','Active projects')],['due',L('7 天内到期','Due in 7 days')],...status.map((s,i)=>[String(i),s])].map(([k,v])=>`<option value="${k}" ${filter===k?'selected':''}>${v}</option>`).join('')}</select></div>`+(!filtered.length?empty(L('暂无匹配项目','No matching projects'),B('new',L('新建项目','New project'),'Plus')):projectMode?'<div class="board">'+board+'</div>':'<div class="panel listwrap">'+table(filtered)+'</div>');
+}
+function requestPage(){
+ const rs=db.requests.filter(r=>r.state===pool).sort((a,b)=>a.priority-b.priority||b.d.localeCompare(a.d));
+ return head(L('需求池','Intake'),B('ask',L('记录需求','New request'),'Plus','btn primary'))+`<div class="filter row">${seg([L('待评估 ','To review ')+requests().length,L('已立项','Converted'),L('暂缓','Deferred')],pool,'pool')}</div>
+ <div class="panel listwrap">${!rs.length?empty(L('本组暂无需求','No requests in this view'),B('ask',L('记录需求','New request'),'Plus')):`<div class="tableitem reqs labels"><span>${L("需求","Request")}</span><span>${L("优先级","Priority")}</span><span>${L("提出方","Requested by")}</span><span>${L("提出日期","Submitted")}</span><span>${L("操作","Action")}</span></div>`+rs.map(r=>`<div class="tableitem reqs"><button data-a="ask:${r.id}" class="clip strong" style="justify-content:start">${I('Inbox',16)}<span class="clip">${E(r.name)}</span></button>${tag([L('高','High'),L('中','Medium'),L('低','Low')][r.priority],['var(--red)','var(--gold)','var(--sub)'][r.priority])}<span class="clip">${E(r.source||L('未填写','Not set'))}</span><span>${short(r.d)}</span>${pool===1?B('detail:'+r.project,L('查看项目','View project'),'','tbtn'):B('convert:'+r.id,L('转为项目 ','Convert ')+I('ArrowRight',14),'','tbtn')}</div>`).join('')}</div>`;
+}
+function reportRows(){
+ const end=add(week,6),stop=end>today()?today():end;
+ const parts=[[],[],[]];
+ for(const p of db.projects){
+ const logs=p.logs.filter(l=>l.d<=stop),l=logs.at(-1);if(!l)continue;
+ const lines=logs.filter(a=>a.d>=week&&a.t).map(a=>short(a.d)+'　'+a.t+(proofs&&a.proof?L('　依据：','　Evidence: ')+a.proof:''));
+ if(lines.length)parts[0].push([p.name+' · '+status[l.s]+(p.owner?' · '+p.owner:''),lines]);
+ if(l.s<2)parts[l.s===1?1:2].push([p.name+(p.owner?' · '+p.owner:''),[(l.next||l.node||L('待补充','To be defined'))+(l.due?'（'+short(l.due)+'）':'')+(l.d<week?(l.s===1?L(' · 持续等待',' · Still waiting'):L(' · 本周未更新',' · No update this week')):'')]]);
+ }
+ return [L('项目周报','Weekly project report')+(mine()?'':L(' · 演示数据',' · Sample data')),week+L(' 至 ',' to ')+end+(stop<end?L('　截至 ','　As of  ')+stop:''),...parts.map((items,i)=>[ [L('一、本周成果与进展','01   Results and progress'),L('二、需协调事项','02   Decisions and support'),L('三、下一步计划','03   Next actions')][i],items])];
+}
+function weekly(){
+ const [title,dateText,...secs]=reportRows();
+ return head(L('工作周报','Weekly report'),B('copyreport',L('复制周报','Copy report'),'Copy')+B('print',L('导出 PDF','Print / PDF'),'Printer','btn primary'))+
+ `<div class="reportnav apart"><div class="row period">${ico('prev','ChevronLeft',L('上一周','Previous week'))}<b>${short(week)} – ${short(add(week,6))}</b>${week<mon(today())?ico('after','ChevronRight',L('下一周','Next week')):''}${B('now',L('本周','This week'),'','btn')}</div>
+ <label><input type="checkbox" id="evidence" ${proofs?'checked':''}>${L("附上证据（含路径）","Include evidence and paths")}</label></div>
+ <article class="panel reportbox"><h2>${title}</h2><div class="note">${dateText}</div>${secs.map(([section,items])=>`<h3>${section}</h3>${items.map(([n,lines])=>`<div class="part"><b>${E(n)}</b>${lines.map(t=>'<p class="pre">'+E(t)+'</p>').join('')}</div>`).join('')||grey(L('暂无记录','Nothing to report'))}`).join('')}</article>`;
+}
+function render(){
+ if(loading)return;
+ if(storageError){reviewing=false;document.body.classList.remove('reviewing');frame();main.innerHTML=empty(E(loadError||L('暂时无法加载数据库','Could not load database')),B('reload',L('重新连接','Reconnect'),'','btn primary'));return}
+ document.body.classList.toggle('reviewing',reviewing);frame();main.innerHTML=reviewing?meeting():storageError||!readable?empty(L('当前窗口无法使用本地存储，请检查浏览器设置。','Check your browser storage settings before using this workspace.'),B('data',L('数据与备份','Data & backups'),'Database')):[home,projects,requestPage,weekly][tab]();
+ document.title=labels[tab]+' · Orbit';
+}
+function go(n){tab=n;filter='all';document.body.classList.remove('opened');render();window.scrollTo(0,0)}
+function modal(title,body,foot='',drawer=false,submit=null){
+ dialog.className=drawer?'drawer':'';
+ dialog.innerHTML=`<form autocomplete="off" id="f"><div class="dtop apart"><h2>${E(title)}</h2>${ico('close','X',L('关闭','Close'))}</div><div class="db">${body}<div id="error" class="alert" role="alert"></div></div>${foot?'<div class="dfoot row">'+foot+'</div>':''}</form>`;
+ if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
+ $('f').onsubmit=async ev=>{ev.preventDefault();if(pendingSave||loading)return;if(submit)try{await submit(Object.fromEntries([...new FormData($('f'))].map(([k,v])=>[k,v.trim()]))) }catch(ex){$('error').textContent=ex.message;$('error').scrollIntoView({block:'center'})}};
+ const field=dialog.querySelector('[autofocus]');if(field)field.focus();
+}
+const submitBtn=(name=L('保存','Save'),back='close')=>B(back,L('取消','Cancel'),'','btn')+`<button type="submit" class="btn primary">${name}</button>`;
+const input=(name,label,value='',attr='')=>`<label>${label}<input name="${name}" value="${E(value)}" ${attr}></label>`;
+const area=(name,label,value='',attr='')=>`<label>${label}<textarea name="${name}" ${attr}>${E(value)}</textarea></label>`;
+const select=(name,label,opts,sel)=>`<label>${label}<select name="${name}">${opts.map((v,i)=>`<option value="${i}" ${sel===i?'selected':''}>${v}</option>`).join('')}</select></label>`;
+const pBy=id=>db.projects.find(p=>p.id===id),reqBy=id=>db.requests.find(r=>r.id===id);
+function finish(msg){dialog.close();render();tell(backedUp?msg:L('数据库已写入，请检查备份目录。','Saved to database. Check the backup directory.'))}
+function projectForm(p,req){
+ const r=p?last(p):{node:'',next:'',start:today(),due:''};
+ modal(p?L('编辑项目','Edit project'):req?L('从需求立项','Convert to project'):L('新建项目','New project'),`<div class="fields">
+ ${input('name',L('项目名称','Project'),p?.name||req?.name,L('required autofocus maxlength="90" placeholder="例如，售后知识库"','required autofocus maxlength="90" placeholder="e.g. Support knowledge base"'))}
+ ${input('owner',L('负责人','Owner'),p?.owner,L('maxlength="65" placeholder="填写姓名或部门"','maxlength="65" placeholder="Name or team"'))}
+ ${input('node',L('当前交付节点','Current milestone'),r.node,L('maxlength="80" placeholder="例如，首轮业务验收"','maxlength="80" placeholder="e.g. First acceptance review"'))}
+ <div class="two">${input('start',L('计划开始','Start date'),r.start,'type="date" required')+input('due',L('节点日期','Due date'),r.due,'type="date"')}</div>
+ ${input('next',L('下一步','Next action'),r.next,L('placeholder="谁将完成什么"','placeholder="Who will do what?"'))}
+ ${area('goal',L('需求与验收标准','Scope and acceptance criteria'),p?.goal||[req?.source,req?.notes].filter(Boolean).join(' · '),L('placeholder="目标、范围、通过标准"','placeholder="What is the goal and how will you verify it?"'))}
+ <details ${p?'open':''}><summary>${L("代码、文件与项目标识","Repositories, files and project icon")}</summary><div class="fields">
+ ${area('links',L('本地路径、内网链接或仓库地址，每行一项','Local paths, intranet or repository links, one per line'),p?.links)}${select('c',L('项目标识','Icon'),[L('紫 · 知识库','Violet · Knowledge'),L('蓝 · 识别','Blue · Vision'),L('橙 · 文档','Orange · Documents'),L('绿 · 数据','Green · Data'),L('紫红 · 服务','Purple · Service'),L('粉 · 应用','Pink · App'),L('灰 · 开发','Slate · Code')],p?p.c:db.projects.length%7)}</div></details></div>`,
+ submitBtn(p?L('保存修改','Save changes'):L('创建项目','Create project'),p?'detail:'+p.id:'close'),false,async f=>{
+ if(!f.name)throw Error(L('请填写项目名称。','Enter a project name.'));if(f.due&&f.start>f.due)throw Error(L('节点日期不能早于计划开始。','Due date must be on or after the start date.'));
+ const id=p?.id||key();
+ await mutate(d=>{
+ const item=p?d.projects.find(a=>a.id===id):{id,logs:[]};
+ Object.assign(item,{name:f.name,owner:f.owner,goal:f.goal,links:f.links,c:+f.c});
+ if(!p||['start','due','node','next'].some(k=>f[k]!==r[k]))item.logs.push({d:today(),s:r.s??0,start:f.start,due:f.due,node:f.node,next:f.next,t:'',proof:''});
+ if(!p)d.projects.unshift(item);
+ if(req)Object.assign(d.requests.find(a=>a.id===req.id),{project:id,state:1});
+ });
+ if(req)tab=1;filter='all';offset=0;finish(p?L('项目已更新','Project updated'):L('已创建项目','Project created'));detail(id);
+ });
+}
+function askForm(r){
+ modal(r?L('需求详情','Request details'):L('记录需求','New request'),`<div class="fields">
+ ${input('name',L('一句话描述需求','Request title'),r?.name,L('autofocus required maxlength="90" placeholder="想解决什么问题？"','autofocus required maxlength="90" placeholder="What needs to change?"'))}
+ <div class="two">${input('source',L('提出方','Requested by'),r?.source,L('placeholder="可选"','placeholder="Optional"'))+select('priority',L('优先级','Priority'),[L('高','High'),L('中','Medium'),L('低','Low')],r?.priority??1)}</div>
+ ${area('notes',L('背景与预期价值','Context and expected impact'),r?.notes,L('placeholder="可选，准备立项时再补齐"','placeholder="Optional. Add more context later."'))}
+ ${r?.state===1?B('detail:'+r.project,L('查看已关联项目','View linked project'),'ArrowRight'):select('state',L('处理方式','Request status'),[L('待评估','To review'),L('暂缓','Deferred')],r?.state===2?1:0)}</div>`,submitBtn(L('保存需求','Save request')),false,async f=>{
+ if(!f.name)throw Error(L('请填写需求。','Enter a request.'));
+ const state=r?.state===1?1:+f.state*2;
+ await mutate(d=>{const x={id:r?.id||key(),project:r?.project||'',name:f.name,source:f.source,d:r?.d||today(),priority:+f.priority,notes:f.notes,state};
+ if(r)Object.assign(d.requests.find(z=>z.id===r.id),x);else d.requests.unshift(x)});
+ pool=state;finish(L('需求已保存','Request saved'))
+ });
+}
+function detail(id){
+ const p=pBy(id),l=last(p);const fact=(n,v)=>`<div class="fact"><span>${n}</span><span class="pre">${E(v||L('未填写','Not set'))}</span></div>`;
+ modal(L('项目详情','Project details'),`<div class="row">${orb(p)}<h2 class="title grow">${E(p.name)}</h2>${badge(p)}</div>
+ <p class="note pre" style="margin:15px 0">${E(p.goal||L('尚未填写需求与验收标准','No scope or acceptance criteria yet.'))}</p>
+ <div class="tip">${fact(L('负责人','Owner'),p.owner||L('未分配','Unassigned'))+fact(L('交付节点','Milestone'),l.node)+fact(L('计划日期','Schedule'),l.start+'  →  '+(l.due||L('待定','TBD')))+(active(p)?fact(l.s===1?L('等待协调','Input needed'):L('下一步','Next action'),l.next):'')}</div>
+ <div class="section apart"><h3>${L("代码与资料","Code and files")}</h3>${B('edit:'+id,L('编辑','Edit'),'Pencil','quiet')}</div>
+ ${p.links.split('\n').map((link,j)=>link.trim()?`<div class="row link">${I('Link',15)}<span class="grow">${E(link)}</span>${ico('link:'+id+':'+j,'Copy',L('复制路径','Copy path'))}</div>`:'').join('')||grey(L('可关联仓库、文件路径或内网地址','Add a repository, file path or intranet URL.'))}
+ <hr><div class="section apart"><h3>${L("项目时间线","Project history")}</h3>${grey(p.logs.length+L(' 条记录',' entries'))}</div>
+ ${p.logs.map((v,i)=>`<div class="history"><div class="row"><b>${v.d}</b>${grey(status[v.s])}${v.t?B('correct:'+id+':'+i,L('更正','Edit'),'','tbtn'):''}</div><p class="pre">${E(v.t||(i===0?L('项目建立','Project created'):L('调整节点计划','Schedule updated')))}</p>
+ ${v.node?L('<p class="small">节点 · ','<p class="small">Milestone · ')+E(v.node)+'　'+E(v.due)+'</p>':''}
+ ${v.next?L('<p class="note pre">下一步 · ','<p class="note pre">Next action · ')+E(v.next)+'</p>':''}
+ ${v.proof?L('<p class="note pre">依据 · ','<p class="note pre">Evidence · ')+E(v.proof)+'</p>':''}</div>`).reverse().join('')}`,
+ B('edit:'+id,L('编辑项目','Edit project'),'Pencil')+B('log:'+id,L('记进展','Add update'),'SquarePen','btn primary'),true);
+}
+function record(p,state){
+ if(!p){if(!db.projects.length)return projectForm();
+ return modal(L('选择要更新的项目','Choose a project'),db.projects.map(x=>B('log:'+x.id,orb(x)+'<span class="clip grow">'+E(x.name)+'</span>'+badge(x),'','pick')).join(''))}
+ const l=last(p),s=state??l.s;
+ modal(L('记录进展','Add update'),`<div class="fields"><div class="row">${orb(p)}<b class="clip">${E(p.name)}</b></div>
+ ${area('t',L('本次进展','Update for the weekly report'),'',L('required autofocus placeholder="完成了什么，结果怎么样？这句话会进入周报。"','required autofocus placeholder="What changed and what was the result?"'))}
+ <div class="two">${select('s',L('当前状态','Status'),status,s)+input('d',L('记录日期','Update date'),today(),'type="date" required min="'+l.d+'" max="'+today()+'"')}</div>
+ <div id="plan" class="fields">
+ ${input('next',s===1?L('下一步 / 等谁反馈','Next action / Waiting for'):L('下一步 / 待协调事项','Next action / Input needed'),l.next,L('placeholder="请填写待协调事项或下一步"','placeholder="Specify a next action or dependency"'))}
+ <details><summary>${L("调整交付节点与日期","Adjust milestone and dates")}</summary><div class="fields">${input('node',L('节点','Milestone'),l.node)}<div class="two">${input('start',L('开始','Start'),l.start,'type="date"')+input('due',L('截止','Due'),l.due,'type="date"')}</div></div></details></div>
+ ${input('proof',L('成果依据（默认不加入周报）','Evidence (excluded by default)'),'',L('placeholder="测试记录、文件路径、Git 提交号…"','placeholder="Test result, local path or Git commit…"'))}</div>`,submitBtn(L('保存进展','Save update')),false,async f=>{
+ if(!f.t)throw Error(L('请先写下本次进展。','Enter your update.'));if(+f.s===1&&!f.next)throw Error(L('请注明需谁协调什么事情。','Explain what input you need and from whom.'));
+ if(f.due&&f.start>f.due)throw Error(L('截止日期不能早于计划开始。','Due date cannot precede the start date.'));
+ await mutate(d=>d.projects.find(a=>a.id===p.id).logs.push({...f,s:+f.s,next:+f.s<2?f.next:''}));
+ finish(L('进展已保存，周报已更新','Update saved and added to report'));
+ });
+ const toggle=()=>$('plan').style.display=+$('f').elements.s.value>=2?'none':'grid';$('f').elements.s.onchange=toggle;toggle();
+}
+
+function search(){
+ modal(L('搜索','Search'),`<input id="query" placeholder="搜索项目、需求、进展、文件路径…" autofocus><div id="hits" style="margin-top:14px"></div>`);
+ const show=()=>{const q=$('query').value.trim().toLowerCase();
+ $('hits').innerHTML=[...db.projects,...db.requests].filter(x=>JSON.stringify(Object.values(x)).toLowerCase().includes(q)).map(x=>B((x.logs?'detail:':'ask:')+x.id,(x.logs?orb(x):I('Inbox'))+'<span class="clip grow">'+E(x.name)+'</span>'+grey(x.logs?L('项目','Project'):L('需求','Request')),'','pick')).join('')||empty(L('没有匹配项','No matches'))};
+ $('query').oninput=show;show();
+}
+function legacy(obj){
+ if(!Array.isArray(obj.items))throw Error(L('不支持的文件格式。','Unsupported file format.'));
+ const out=blank();
+ for(const x of obj.items){const z=last(x);
+ if(z.state===0){out.requests.push({id:key(),name:x.title,d:z.date,notes:x.notes,priority:1,project:'',state:0,source:L('旧版看板','Legacy board')})}
+ else out.projects.push({id:key(),c:out.projects.length%7,name:x.title,links:'',goal:x.notes,logs:x.logs.map(l=>({s:[3,0,1,2,3][l.state],d:l.date,start:l.due&&l.due<l.date?l.due:l.date,due:l.due,node:'',next:l.next,t:l.result,proof:l.proof}))})}
+ return validate(out);
+}
+function download(){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));a.download='Orbit-'+(mine()?L('个人','Personal'):L('演示','Demo'))+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+async function switchSpace(s){
+ if(!readable)throw Error(L('当前浏览器存储不可用。','Browser storage is unavailable.'));
+ sessionStorage.setItem('orbit.demo',s==='demo'?'yes':'no');meetingIDs=null;space=s;offset=0;projectMode=0;pool=0;proofs=false;week=mon(today());dialog.close();await loadSpace();go(0);
+}
+async function restore(){
+ if(!backup)return;
+ const target=backup;if(!mine())await switchSpace('mine');
+ let count=0;
+ await mutate(d=>{const ids=new Set([...d.projects,...d.requests].map(x=>x.id));for(const field of ['projects','requests'])for(const obj of target[field]){if(!ids.has(obj.id)){d[field].push(obj);ids.add(obj.id);count++}}});
+ backup=null;finish(L('新增 ','Added ')+count+L(' 项，已保留同编号的原数据',' items. Existing IDs were preserved.'));
+}
+async function copy(t){
+ try{await navigator.clipboard.writeText(t);tell(L('已复制到剪贴板','Copied'))}
+ catch{modal(L('复制内容','Copy text'),`<textarea id="copytext" readonly style="height:45vh">${E(t)}</textarea>`);$('copytext').select()}
+}
+async function handle(value){
+ const [a,id,j]=value.split(':');let p=pBy(id);
+ switch(a){
+ case 'review':if(mine()&&ongoing().length)return selectProjects();reviewing=true;onlyRisk=false;meetingIDs=null;window.scrollTo(0,0);break;
+ case 'choose':return selectProjects();
+ case 'risk':onlyRisk=+id===1;break;
+ case 'exit':reviewing=false;break;
+ case 'lang':put('lang',EN?'zh':'en');sessionStorage.setItem('orbitSession',JSON.stringify({reviewing,tab,meetingIDs,onlyRisk,week,pool,projectMode,view}));location.reload();return;
+ case 'menu': document.body.classList.toggle(innerWidth<=980?'opened':'closed');return;
+ case 'close':dialog.close();return;
+ case 'theme':put('theme',document.documentElement.classList.toggle('dark')?'dark':'light');frame();return;
+ case 'spaces':return modal(L('切换空间','Switch workspace'),`<div class="stack">${B('mine',I('LockKeyhole')+L('<b class="grow">我的空间</b>','<b class="grow">My workspace</b>')+(mine()?I('Check'):''),'','pick current')}${B('demo',I('Boxes')+L('<b class="grow">演示空间</b>','<b class="grow">Demo workspace</b>')+(!mine()?I('Check'):''),'','pick')}<p class="note">${L('我的空间写入本机数据库。演示空间只在此浏览器保存，不会写入数据库。','My workspace uses the local database. Demo data stays in this browser only.')}</p></div>`);
+ case 'mine':case 'demo':return switchSpace(a);
+ case 'data':return settings();
+ case 'download':return download();
+ case 'restore':return restore();
+ case 'snapshots':return snapshots();
+ case 'snapshot':return revert(id);
+ case 'correct':return correct(id,+j);
+ case 'reload':return location.reload();
+ case 'page':return go(+id);
+ case 'search':return search();
+ case 'new':return projectForm();
+ case 'log':return record(p);
+ case 'edit':return projectForm(p);
+ case 'detail':return detail(id);
+ case 'link':return copy(p.links.split('\n')[+j]);
+ case 'ask':return askForm(reqBy(id));
+ case 'convert':return projectForm(null,reqBy(id));
+ case 'pool':pool=+id;break;
+ case 'pm':projectMode=+id;break;
+ case 'view':view=+id;break;
+ case 'metric':
+ if(id==='feed')return modal(L('本周进展','Updates this week'),feedHTML(news().filter(x=>x.l.d>=mon(today())&&x.l.d<=today())), '',true);
+ filter=({all:'live',wait:'1',due:'due'})[id];tab=1;projectMode=0;break;
+ case 'feed':return modal(L('全部进展','All updates'),feedHTML(news()),'',true);
+ case 'todo':return modal(L('待跟进','Next actions'),todoHTML(sorted()),'',true);
+ case 'back':offset-=7;break;
+ case 'forward':offset+=7;break;
+ case 'today':offset=0;break;
+ case 'locate':offset=days(last(p).due,today());break;
+ case 'prev':week=add(week,-7);break;
+ case 'after':if(week<mon(today()))week=add(week,7);break;
+ case 'now':week=mon(today());break;
+ case 'print':return window.print();
+ case 'copyreport':return copy(document.querySelector('.reportbox').innerText);
+ default:return;
+ }render()
+}
+document.addEventListener('click',async ev=>{
+ if(pendingSave||loading)return;
+ const b=ev.target.closest('[data-a]');if(!b)return;
+ if(b.dataset.a!=='menu')document.body.classList.remove('opened');
+ try{await handle(b.dataset.a)}catch(ex){if(dialog.open)$('error').textContent=ex.message;else tell(ex.message)}
+});
+document.addEventListener('change',ev=>{if(ev.target.id==='pf'){filter=ev.target.value;render()}if(ev.target.id==='evidence'){proofs=ev.target.checked;render()}});
+document.addEventListener('keydown',ev=>{if(reviewing){if(ev.key==='Escape'&&!dialog.open)handle('exit');return}if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k'){ev.preventDefault();if(!dialog.open)search()}});
+document.addEventListener('dragstart',ev=>{const c=ev.target.closest('[data-id]');if(c)ev.dataTransfer.setData('text/plain',c.dataset.id)});
+document.addEventListener('dragover',ev=>{const col=ev.target.closest('[data-col]');if(col){ev.preventDefault();col.classList.add('hovered')}});
+document.addEventListener('dragleave',ev=>{const col=ev.target.closest('[data-col]');if(col&&!col.contains(ev.relatedTarget))col.classList.remove('hovered')});
+document.addEventListener('drop',ev=>{const col=ev.target.closest('[data-col]');if(!col)return;ev.preventDefault();col.classList.remove('hovered');const p=pBy(ev.dataTransfer.getData('text/plain'));if(p&&last(p).s!==+col.dataset.col)record(p,+col.dataset.col)});
+let nBefore=nDays();
+window.addEventListener('resize',()=>{if(nBefore!==nDays()&&tab===0){nBefore=nDays();render()}});
+dialog.addEventListener('cancel',ev=>{if(pendingSave)ev.preventDefault()});
+document.documentElement.classList.toggle('dark',get('theme')==='dark');
+try{const v=JSON.parse(sessionStorage.getItem('orbitSession'));sessionStorage.removeItem('orbitSession');if(v){reviewing=!!v.reviewing;tab=v.tab;onlyRisk=!!v.onlyRisk;meetingIDs=v.meetingIDs??null;week=v.week||week;pool=v.pool||0;projectMode=v.projectMode||0;view=v.view||0}}catch{}
+
+
+
+function owner(p,full=true){
+ const name=p.owner||L('未分配','Unassigned'),mark=p.owner?(/[\u3400-\u9fff]/.test(name)?name.slice(0,1):name.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase()):'–';
+ return `<span class="row lead" title="${E(name)}"><span class="monogram" style="--c:${palette[p.c]}">${E(mark)}</span>${full?'<span class="clip">'+E(name)+'</span>':''}</span>`;
+}
+function meeting(){
+ const data=sorted().filter(p=>!meetingIDs||meetingIDs.includes(p.id)),past=p=>!!last(p).due&&last(p).due<today(),risk=p=>past(p)||last(p).s===1,attention=data.filter(risk);
+ const rows=onlyRisk?attention:data;
+ const row=p=>{const a=last(p),result=[...p.logs].reverse().find(x=>x.t);return `<div class="meetrow"><div class="row">${orb(p)}<b class="pre">${E(p.name)}</b></div><div>${owner(p)}</div><div>${past(p)?tag(L('逾期','Overdue'),'var(--red)'):badge(p)}</div><div class="pre">${E(a.node||L('待定','TBD'))}<div class="due ${past(p)?'urgent':''}">${short(a.due)}</div></div><div class="pre sub">${E(result?.t||'—')}</div><div class="pre">${E(a.next||'—')}</div></div>`};
+ return `<div class="brief">
+ <div class="apart meethead"><div class="row">${logo}<b>Orbit</b><span class="vline"></span><span class="sub">${mine()?L('项目进度','Project review'):L('演示空间仅含虚构数据','Demo workspace · Sample data')}</span></div><div class="row tools">${langButton()}${B('print',L('导出 PDF','Print / PDF'),'Printer')}${B('exit',L('退出演示','Exit'),'X','btn primary')}</div></div>
+ <div class="apart wrap meetTitle"><div><div class="smcap">AI OPERATIONS　 /　 Q${Math.floor(date(today()).getMonth()/3)+1}</div><h1>${L("项目例会","Portfolio review")}</h1></div><span class="sub">${today()}</span></div>
+ <section class="briefing"><div class="leadnum"><span>${L("进行中项目","Active projects")}</span><strong>${data.length}</strong></div><div class="leadnum"><span>${L("待协调","Needs input")}</span><strong>${data.filter(p=>last(p).s===1).length}</strong></div><div class="leadnum"><span>${L("逾期项目","Overdue")}</span><strong>${data.filter(past).length}</strong></div>
+ <div class="points grow"><b>${L("需决策与协调","Decisions and support")}</b>${attention.map(x=>`<p class="pre">${E(x.name)}　·　${E(last(x).next||last(x).node||L('待补充','To be defined'))}</p>`).join('')||L('<p>暂无待协调事项</p>','<p>No outstanding requests</p>')}</div></section>
+ <div class="apart meetingtop" style="margin-bottom:14px"><h2>${L("项目排期","Roadmap")}</h2><div class="tools row">${ongoing().length?B("choose",L("选择项目","Select projects"),"Layers","quiet"):""}${seg([L('全部项目','All projects'),L('只看风险','Risks only')],onlyRisk?1:0,'risk')}</div></div>
+ <div class="panel listwrap"><div class="meetrow labels"><span>${L("项目名称","Project")}</span><span>${L("负责人","Owner")}</span><span>${L("状态","Status")}</span><span>${L("交付节点","Milestone")}</span><span>${L("上次进展","Latest update")}</span><span>${L("下一步与决策","Next action or decision")}</span></div>
+ ${rows.map(row).join('')||empty(onlyRisk?L('没有已登记的风险','No risks recorded'):L('暂无项目','No projects'))}</div></div>`;
+}
+function langButton(){return B('lang',EN?'中文':'EN','Globe','quiet lang',L('切换语言','Language'))}
+
+
+function selectProjects(){
+ modal(L('选择参会项目','Select projects to present'),'<p class="note">'+L('仅显示所选的进行中项目。请先核对进展和下一步文字，再共享屏幕。','Only selected active projects will appear. Check updates and next actions before sharing your screen.')+'</p>'+sorted().map(p=>'<label class="choose"><input type="checkbox" name="'+p.id+'" '+(meetingIDs&&!meetingIDs.includes(p.id)?'':'checked')+'>'+orb(p)+'<span class="grow pre">'+E(p.name)+'</span>'+badge(p)+'</label>').join(''),submitBtn(L('进入会议视图','Start review')),false,values=>{
+ const ids=Object.keys(values);if(!ids.length)throw Error(L('请至少选一个项目。','Choose at least one project.'));
+ meetingIDs=ids;reviewing=true;onlyRisk=false;dialog.close();window.scrollTo(0,0);render()
+ });
+}
+
+
+let revision=-1, backedUp=true, pendingSave=false, viewSerial=0, loading=true, loadError='';
+const errText=code=>({
+  409:L('另一窗口已更新数据。复制输入后刷新页面再提交。','A newer revision exists. Copy your input and reload before saving.'),
+  413:L('数据超出 16 MB，请仅保存资料路径。','The 16 MB limit was reached. Store file references only.'),
+  422:L('数据校验未通过，请检查记录或导入文件。','Invalid workspace data. Check the selected file or record.'),
+  404:L('没有找到该备份或接口，请刷新。','Backup or endpoint missing. Reload to refresh.')
+})[code]||L('本地服务未完成请求。请检查日志、磁盘与备份目录。','Check local service logs, disk space and backups.');
+async function api(path,method='GET',body=null){
+ const options={method,headers:{'X-Orbit':'personal-v1','X-Revision':String(revision)},cache:'no-store',signal:AbortSignal.timeout(15000)};
+ if(body!==null){options.headers['Content-Type']='application/json';options.body=body}
+ let res;
+ try{res=await fetch('/api/'+path,options)}catch{throw Error(L('无法确认保存状态。请打开启动脚本，保留当前输入，刷新后核对。','Could not reach Orbit. Start the service, keep your input and refresh to verify.'))}
+ if(!res.ok)throw Error(errText(res.status));
+ return res.json()
+}
+function accept(state){
+ const doc=validate(state.workspace);
+ db=doc;raw=JSON.stringify(doc);revision=state.revision;backedUp=!!state.backedUp;
+}
+async function loadSpace(){
+ const serial=++viewSerial;loading=true;storageError=false;loadError='';
+ db=blank();raw='';revision=-1;backedUp=true;
+ try{
+ if(mine()){
+ const state=await api('workspace');if(serial!==viewSerial)return;accept(state)
+ }else{
+ const sample=get(dataKey());
+ db=sample?validate(JSON.parse(sample)):samples();localizeExamples(db);raw=JSON.stringify(db);put(dataKey(),raw)
+ }
+ }catch(e){storageError=true;loadError=e.message}
+ finally{if(serial===viewSerial)loading=false}
+}
+async function mutate(fn){
+ if(storageError||loading||pendingSave)throw Error(L('请等待加载或重新连接。','Wait for loading or reconnect.'));
+ if(!mine()&&get(dataKey())!==raw)throw Error(errText(409));
+ const draft=JSON.parse(JSON.stringify(db));fn(draft);validate(draft);const value=JSON.stringify(draft);
+ if(value===raw)return;
+ pendingSave=true;
+ try{
+ if(mine())accept(await api('workspace','PUT',value));
+ else{put(dataKey(),value);db=draft;raw=value}
+ }finally{pendingSave=false}
+}
+function settings(){
+ modal(L('数据与备份','Data & backups'),`<div class="stack">
+ <div class="tip"><b>${mine()?L('个人空间 · 本机数据库','Personal · Local database'):L('演示空间 · 本浏览器','Demo · Browser only')}</b>
+ <p class="note">${db.projects.length} ${L("个项目","projects")} · ${db.requests.length} ${L("个需求","requests")} · ${news().length} ${L("条进展","updates")}${mine()?' · v'+revision:''}</p></div>
+ <p class="note">${L('个人数据保存在 Orbit 的 data 文件夹。每次更改后自动备份至 backups，保留最近 30 次及最近 30 个活跃日的末次记录。建议定期导出到另一块本地磁盘。','Orbit stores personal data in data and snapshots in backups. The latest 30 saves and the last save on each of 30 active days are retained. Export to a separate local drive regularly.')}</p>
+ ${B('download',L('导出当前空间 JSON','Export workspace JSON'),'Download','btn primary')}
+ ${mine()?B('snapshots',L('查看与恢复自动备份','Browse and restore snapshots'),'Database'):''}
+ <hr><h3>${L('迁移或合并到我的空间','Import into My workspace')}</h3>
+ <p class="note">${L('在旧看板的「我的空间 → 数据与备份」导出 JSON，然后在此选择。相同编号保留当前记录。旧版 v1 每次会创建新编号，请只导入一次。','Export JSON from your old personal workspace and select it here. Existing IDs are preserved. Import a v1 file only once.')}</p>
+ <input id="upload" type="file" accept=".json,application/json" aria-label="JSON"><div id="importInfo"></div></div>`);
+ backup=null;
+ $('upload').onchange=async ev=>{
+ const f=ev.target.files[0];if(!f)return;
+ backup=null;$('error').textContent='';$('importInfo').textContent='';
+ try{
+ if(f.size>16*1024*1024)throw Error();
+ const obj=JSON.parse((await f.text()).replace(/^\uFEFF/,''));backup=obj.format==='local-board-1'?legacy(obj):validate(obj);
+ $('importInfo').innerHTML=`<div class="apart">${grey(backup.projects.length+L(' 个项目 · ',' projects · ')+backup.requests.length+L(' 个需求',' requests'))}${B('restore',L('确认合并','Merge'),'Upload','btn primary')}</div>`}
+ catch{$('error').textContent=L('请选择有效的 Orbit JSON，大小不超过 16 MB。','Select a valid Orbit JSON file up to 16 MB.')}};
+}
+async function snapshots(){
+ const files=await api('backups');
+ const entries=files.map(x=>{
+ const m=x.file.match(/^orbit-(\d{4})(\d{2})(\d{2})-(\d\d)(\d\d)(\d\d)-(\d+)-r(\d+)\.json$/);
+ if(!m)return '';
+ const label=m[1]+'-'+m[2]+'-'+m[3]+' '+m[4]+':'+m[5]+':'+m[6]+' · v'+m[8];
+ return '<div class="apart link"><span>'+label+'</span>'+B('snapshot:'+x.file,L('恢复','Restore'),'','quiet')+'</div>';
+ }).join('');
+ modal(L('自动备份','Automatic backups'),'<p class="note">'+L('此操作会替换整个个人空间。恢复前将另存当前版本。','Restoring replaces your entire personal workspace. The current revision will be backed up first.')+'</p>'+(entries||empty(L('保存第一条记录后将生成备份。','The first save will create a snapshot.'))),B('data',L('返回','Back')))
+}
+async function revert(file){
+ if(!mine()||!confirm(L('确认恢复此版本？当前数据会自动另存，之后可再次恢复。','Restore this snapshot? Your current data will be backed up first.')+'\n'+file))return;
+ pendingSave=true;
+ try{accept(await api('restore?file='+encodeURIComponent(file),'POST'))}finally{pendingSave=false}
+ tab=0;offset=0;meetingIDs=null;finish(L('已恢复所选备份','Snapshot restored'))
+}
+function correct(id,i){
+ const p=pBy(id),log=p.logs[i];
+ modal(L('更正进展','Edit update'),`<div class="fields">${area('t',L('本次进展','Update'),log.t,'required autofocus')+input('next',L('下一步','Next action'),log.next)+input('proof',L('成果依据','Evidence'),log.proof)}</div>`,submitBtn(L('保存更正','Save changes'),'detail:'+id),false,async f=>{
+ if(!f.t||log.s===1&&!f.next)throw Error(L('请补全结果和待协调事项。','Include the result and dependency.'));
+ await mutate(d=>Object.assign(d.projects.find(a=>a.id===id).logs[i],f));
+ finish(L('记录已更正','Update corrected'));detail(id)
+ })
+}
+async function start(){
+ main.innerHTML=empty(L('连接本机数据库…','Connecting…'));
+ await loadSpace();render()
+}
+
+function firstUse(){
+ const list=requests();
+ return '<section class="panel welcome"><div class="orb" style="--c:#6957ed">'+I('Layers',21)+'</div><h2>'+L('先从一件要推进的事开始','Start with one project')+'</h2><p class="note">'+L('已确认的工作可以直接立项。还在评估的想法先放进需求池。','Create a project for approved work or capture an idea for review.')+'</p><div class="row wrap">'+B('ask',L('记录需求','New request'),'Inbox')+B('data',L('导入旧数据','Import data'),'Upload')+B('demo',L('查看演示空间','View demo'),'','quiet')+'</div></section>'+
+ (list.length?'<div class="panel listwrap" style="margin-top:18px"><div class="panelhead apart"><h2>'+L('待评估需求','Open requests')+'</h2>'+B('page:2',L('查看全部','View all'),'','quiet')+'</div>'+list.slice(0,5).map(r=>'<div class="apart entry"><button class="clip" data-a="ask:'+r.id+'">'+E(r.name)+'</button>'+B('convert:'+r.id,L('转为项目','Convert'),'ArrowRight','tbtn')+'</div>').join('')+'</div>':'')
+}
+start();
