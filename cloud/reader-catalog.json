@@ -1,0 +1,212 @@
+{
+  "catalog": [
+    {
+      "id": "openai",
+      "name": "OpenAI News",
+      "url": "https://openai.com/news/rss.xml",
+      "sub": "公告与产品",
+      "tip": "关注发布与更新，案例类文章单独分类",
+      "topic": 0,
+      "color": "#1e927e",
+      "type": "RSS"
+    },
+    {
+      "id": "claudelog",
+      "name": "Claude Changelog",
+      "url": "https://claude.com/changelog/rss.xml",
+      "sub": "版本与功能",
+      "tip": "按产品标签筛选，避免把每条小改动都放入精选",
+      "topic": 0,
+      "color": "#de754e",
+      "type": "RSS"
+    },
+    {
+      "id": "claude",
+      "name": "Claude Articles",
+      "url": "https://claude.com/resources/articles/rss.xml",
+      "sub": "产品与实务",
+      "tip": "直连官方文章，补充人物摘要未覆盖的内容",
+      "topic": 1,
+      "color": "#de754e",
+      "type": "RSS"
+    },
+    {
+      "id": "deepmind",
+      "name": "Google DeepMind",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "sub": "模型与研究",
+      "tip": "追踪研究发布与演示，区分研究和正式上线",
+      "topic": 2,
+      "color": "#427cec",
+      "type": "RSS"
+    },
+    {
+      "id": "hf",
+      "name": "Hugging Face Blog",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "sub": "开源与工程",
+      "tip": "跟踪模型实践，保留原始技术链接",
+      "topic": 1,
+      "color": "#e99d18",
+      "type": "RSS"
+    },
+    {
+      "id": "gh",
+      "name": "GitHub Changelog",
+      "url": "https://github.blog/changelog/feed/",
+      "sub": "开发工具",
+      "tip": "先筛 Copilot、Models、Agent 等关键词",
+      "topic": 1,
+      "color": "#303446",
+      "type": "RSS"
+    },
+    {
+      "id": "lp",
+      "name": "LearnPrompt 精选",
+      "url": "https://news.learnprompt.pro/data/feed.xml",
+      "sub": "跨来源发现",
+      "tip": "保留发现渠道，原文优先，避免用转载计票",
+      "topic": 0,
+      "color": "#6c54eb",
+      "type": "RSS"
+    },
+    {
+      "id": "best",
+      "name": "BestBlogs",
+      "url": "https://www.bestblogs.dev/feeds/rss",
+      "sub": "中文与技术精选",
+      "tip": "按主题筛选，试读期单独观察重复率",
+      "topic": 4,
+      "color": "#128f80",
+      "type": "RSS"
+    },
+    {
+      "id": "arxivAi",
+      "name": "arXiv · cs.AI",
+      "url": "https://rss.arxiv.org/rss/cs.AI",
+      "sub": "人工智能论文",
+      "tip": "论文量大，按关键词或作者缩小范围",
+      "topic": 2,
+      "color": "#b54d50",
+      "type": "RSS"
+    },
+    {
+      "id": "arxivRo",
+      "name": "arXiv · cs.RO",
+      "url": "https://rss.arxiv.org/rss/cs.RO",
+      "sub": "机器人论文",
+      "tip": "与其他学科按论文编号合并收录",
+      "topic": 3,
+      "color": "#b54d50",
+      "type": "RSS"
+    },
+    {
+      "id": "bair",
+      "name": "Berkeley AI Research",
+      "url": "https://bair.berkeley.edu/blog/feed.xml",
+      "sub": "实验室博客",
+      "tip": "少而精的研究解读，降低轮询频率",
+      "topic": 2,
+      "color": "#276fb6",
+      "type": "RSS"
+    },
+    {
+      "id": "ieee",
+      "name": "IEEE Spectrum Robotics",
+      "url": "https://spectrum.ieee.org/feeds/topic/robotics.rss",
+      "sub": "机器人报道",
+      "tip": "与转载、行业快讯按原文链接合并",
+      "topic": 3,
+      "color": "#1279a1",
+      "type": "RSS"
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA Robotics",
+      "url": "https://blogs.nvidia.com/blog/category/robotics/feed/",
+      "sub": "厂商实践",
+      "tip": "保留厂商来源标识，与独立报道区分",
+      "topic": 3,
+      "color": "#5fa335",
+      "type": "RSS"
+    },
+    {
+      "id": "github",
+      "name": "Codex Releases",
+      "url": "https://github.com/openai/codex/releases.atom",
+      "sub": "项目发版示例",
+      "tip": "跟踪版本发布，可在关键词中指定版本或产品名称",
+      "topic": 1,
+      "color": "#343851",
+      "type": "Atom"
+    },
+    {
+      "id": "techcrunch",
+      "name": "TechCrunch AI",
+      "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+      "sub": "行业报道",
+      "tip": "区分记者报道与官方公告",
+      "topic": 4,
+      "color": "#079458",
+      "type": "RSS"
+    },
+    {
+      "id": "hn",
+      "name": "Hacker News",
+      "url": "https://news.ycombinator.com/rss",
+      "sub": "社区讨论",
+      "tip": "按主题筛选，保留讨论页与原始文章",
+      "topic": 1,
+      "color": "#ef6e28",
+      "type": "RSS"
+    },
+    {
+      "id": "xiaohu",
+      "name": "IT之家",
+      "url": "https://www.ithome.com/rss/",
+      "sub": "中文科技快讯",
+      "tip": "量大，限制首页占比",
+      "topic": 4,
+      "color": "#e74b5d",
+      "type": "RSS"
+    },
+    {
+      "id": "sspai",
+      "name": "少数派",
+      "url": "https://sspai.com/feed",
+      "sub": "工具体验",
+      "tip": "按产品名和工作流关键词筛选",
+      "topic": 1,
+      "color": "#ee584d",
+      "type": "RSS"
+    },
+    {
+      "id": "fb",
+      "name": "Follow Builders · X",
+      "url": "https://raw.githubusercontent.com/zarazhangrui/follow-builders/main/feed-x.json",
+      "sub": "人物动态",
+      "tip": "仅同步公开名单内的帖子，不含转发或回复。",
+      "topic": 5,
+      "color": "#20212a",
+      "type": "JSON"
+    },
+    {
+      "id": "pod",
+      "name": "Follow Builders · 播客",
+      "url": "https://raw.githubusercontent.com/zarazhangrui/follow-builders/main/feed-podcasts.json",
+      "sub": "播客节目",
+      "tip": "按节目和单集编号区分，部分节目仅提供频道主页。",
+      "topic": 5,
+      "color": "#9862dc",
+      "type": "JSON"
+    }
+  ],
+  "tags": [
+    "模型与产品",
+    "开发工具",
+    "论文研究",
+    "机器人",
+    "行业观察",
+    "人物与播客"
+  ]
+}

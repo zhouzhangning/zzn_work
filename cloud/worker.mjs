@@ -2,6 +2,7 @@ import { callback, authorize, configuration, digest, identify, seal, verifyEvent
 import { Problem } from './team.mjs';
 import loginPage from './login.html';
 export { OrbitSpace } from './storage.mjs';
+export { OrbitReader } from './reader.mjs';
 
 const lifetime = 30 * 86400;
 const encoder = new TextEncoder();
@@ -234,6 +235,13 @@ async function handle(request, env) {
   }
   if (path.startsWith('/api/')) {
     if (expected && expected !== uid) return locked(401);
+    if (path === '/api/reader') {
+      if (expected !== uid) return locked(401);
+      const headers = new Headers(request.headers);
+      headers.set('X-Reader-Uid', uid);
+      headers.delete('Cookie');
+      return env.READERS.getByName('reader-v1:' + uid).fetch(new Request(request, { headers }));
+    }
     if (path === '/api/team/history' && method === 'GET') {
       return Response.json(
         await org(env, 'history', {

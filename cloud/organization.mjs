@@ -176,6 +176,23 @@ export class Organization {
   command(op, x = {}) {
     const s = this.state;
     if (op === 'info') return { bound: !!s.bound, configured: !!this.c };
+    if (op === 'readerEnabled') {
+      const member = user(s, x.uid);
+      return {
+        active: !!(
+          member &&
+          member.status === 'active' &&
+          !member.left &&
+          !member.missing &&
+          this.c &&
+          s.bound?.corp === this.c.corpId &&
+          s.bound?.owner === this.c.owner &&
+          s.bound?.app === this.c.appKey &&
+          s.checked &&
+          now() - s.checked <= 90 * minute
+        ),
+      };
+    }
     if (op === 'session') return { uid: this.auth(s, x.token) };
     if (op === 'logout') {
       if (x.token?.hash) this.take('session:' + x.token.hash, true);

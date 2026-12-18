@@ -1,5 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { buildSync } from 'esbuild';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const lucide = require('lucide-react'),
+  React = require('react'),
+  { renderToStaticMarkup } = require('react-dom/server');
 const base = 'src/main/resources/static/',
   out = 'dist/team/',
   ui = 'cloud/ui/';
@@ -9,9 +14,30 @@ const html = read(base + 'index.html')
   .replace('<main id="main"></main>', '<main id="main"></main><div id="teamRoot"></div>')
   .replace('<script src="/orbit.js">', '<script src="/team.js"></script><script src="/orbit.js">');
 writeFileSync(out + 'index.html', html);
-writeFileSync(out + 'orbit.css', read(base + 'orbit.css') + '\n' + read(ui + 'additions.css'));
+writeFileSync(
+  out + 'orbit.css',
+  read(base + 'orbit.css') + '\n' + read(ui + 'additions.css') + '\n' + read(ui + 'reader.css'),
+);
 for (const name of ['library.css', 'tool-covers.js']) copyFileSync(base + name, out + name);
-for (const name of ['library.js', 'orbit.js']) copyFileSync(ui + name, out + name);
+copyFileSync(ui + 'library.js', out + 'library.js');
+const reader = read(ui + 'reader.js').replace('/* reader-illustrations */', () =>
+  read(ui + 'reader-art.js'),
+);
+const readerIcons = {};
+for (const [, name] of reader.matchAll(/'([A-Z][a-zA-Z0-9]*)'/g)) {
+  if (Object.hasOwn(lucide, name) && !['XML', 'RSS', 'JSON', 'Atom'].includes(name))
+    readerIcons[name] = renderToStaticMarkup(React.createElement(lucide[name])).replace(
+      /^<svg[^>]*>|<\/svg>$/g,
+      '',
+    );
+}
+readerIcons.Newspaper = renderToStaticMarkup(React.createElement(lucide.Newspaper)).replace(
+  /^<svg[^>]*>|<\/svg>$/g,
+  '',
+);
+const directory = JSON.parse(read('cloud/reader-catalog.json'));
+const bootstrap = `const readerDirectory=${JSON.stringify(directory)},readerIcons=${JSON.stringify(readerIcons)};\n`;
+writeFileSync(out + 'orbit.js', bootstrap + reader + '\n' + read(ui + 'orbit.js'));
 buildSync({
   entryPoints: [ui + 'team.jsx'],
   outfile: out + 'team.js',

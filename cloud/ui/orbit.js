@@ -483,10 +483,13 @@ function frame() {
   $('side').innerHTML =
     `<div class="brand row">${logo}Orbit</div><div>${B('spaces', '<span class="square">' + I('Boxes', 15) + '</span><span class="grow" style="text-align:left">' + (mine() ? L('我的空间', 'My workspace') : L('演示空间', 'Demo workspace')) + '</span>' + I('ChevronsUpDown', 15), '', 'space')}
  ${B('search', L('搜索<span class="grow"></span><kbd>Ctrl K</kbd>', 'Search<span class="grow"></span><kbd>Ctrl K</kbd>'), 'Search', 'find')}
- ${[0, 1, 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
+ ${[0, 1, ...(mine() ? [6] : []), 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
   ${mine() && admin() ? B('admin', labels[5], 'Shield', 'nav ' + (tab === 5 ? 'on' : '')) : ''}
  ${tab === 4 ? libUI.sidebar() : ''}
- <div class="cap apart">${L('进行中的项目', 'Active projects')} ${mine() && scope === 2 && !admin() ? '' : ico('new', 'Plus', L('新建项目', 'New project'))}</div>
+${
+  tab === 6
+    ? center.bar()
+    : ` <div class="cap apart">${L('进行中的项目', 'Active projects')} ${mine() && scope === 2 && !admin() ? '' : ico('new', 'Plus', L('新建项目', 'New project'))}</div>
  ${
    ongoing()
      .slice(0, 9)
@@ -499,8 +502,9 @@ function frame() {
      '<div class="small" style="padding:0 12px">还没有进行中的项目</div>',
      '<div class="small" style="padding:0 12px">No active projects</div>',
    )
- }</div>
- <div class="leftbottom">${B('review', L('会议视图', 'Present'), 'Presentation', 'nav')}${B('data', L('数据与备份', 'Data & backups'), 'Database', 'nav')}<div class="saved row ${!readable || storageError ? 'urgent' : ''}">${I('HardDrive', 15)}${!readable || storageError ? L('存储不可用', 'Storage unavailable') : mine() ? (tab === 4 ? libUI.storage() : backedUp ? (cloud ? L('云端已同步', 'Cloud save') : L('本机数据库', 'Local database')) + ' · v' + revision : L('需检查备份', 'Check backups')) : L('演示 · 浏览器', 'Demo · Browser')}</div></div>`;
+ }`
+}</div>
+ <div class="leftbottom">${B('review', L('会议视图', 'Present'), 'Presentation', 'nav')}${B('data', L('数据与备份', 'Data & backups'), 'Database', 'nav')}<div class="saved row ${!readable || storageError ? 'urgent' : ''}">${I('HardDrive', 15)}${!readable || storageError ? L('存储不可用', 'Storage unavailable') : mine() ? (tab === 6 ? center.status() : tab === 4 ? libUI.storage() : backedUp ? (cloud ? L('云端已同步', 'Cloud save') : L('本机数据库', 'Local database')) + ' · v' + revision : L('需检查备份', 'Check backups')) : L('演示 · 浏览器', 'Demo · Browser')}</div></div>`;
   const dark = document.documentElement.classList.contains('dark');
   $('top').innerHTML =
     `<div class="row">${ico('menu', 'PanelLeft', L('展开或收起导航', 'Toggle sidebar'))}<span class="vline"></span><span class="faint hideM">${L('项目空间', 'Workspace')}</span><span class="hideM faint">${I('ChevronRight', 14)}</span><b>${labels[tab]}</b></div>
@@ -805,6 +809,7 @@ function weekly() {
 }
 function render() {
   if (loading) return;
+  if (!mine() && tab === 6) tab = 0;
   if (storageError) {
     reviewing = false;
     document.body.classList.remove('reviewing');
@@ -827,13 +832,18 @@ function render() {
           ),
           B('data', L('数据与备份', 'Data & backups'), 'Database'),
         )
-      : [home, projects, requestPage, weekly, libUI.view, () => ''][tab]();
+      : [home, projects, requestPage, weekly, libUI.view, () => '', center.view][tab]();
   document.title = labels[tab] + ' · Orbit';
   refreshExtras();
 }
 function go(n) {
-  if (n === 4 || location.hash === '#library')
-    history.replaceState(null, '', location.href.split('#')[0] + (n === 4 ? '#library' : ''));
+  if (n === 6 && !mine()) n = 0;
+  if (n === 6 || location.hash === '#reader' || n === 4 || location.hash === '#library')
+    history.replaceState(
+      null,
+      '',
+      location.href.split('#')[0] + (n === 6 ? '#reader' : n === 4 ? '#library' : ''),
+    );
   tab = n;
   filter = 'all';
   document.body.classList.remove('opened');
@@ -1106,6 +1116,7 @@ function record(p, state) {
 }
 
 function search() {
+  if (tab === 6) return center.search();
   modal(
     L('搜索', 'Search'),
     `<input id="query" placeholder="${mine() && scope === 2 ? '搜索团队项目和进展…' : L('搜索项目、工具、需求、进展、文件路径…', 'Search projects, tools, requests, updates and files…')}" autofocus><div id="hits" style="margin-top:14px"></div>`,
@@ -1817,6 +1828,7 @@ async function start() {
   await loadSpace();
   if (tab === 5 && admin()) bridge.draw({ nav: 'members' });
   if (location.hash === '#library' && !reviewing) tab = 4;
+  if (location.hash === '#reader' && mine() && !reviewing) tab = 6;
   libUI.restoreState(librarySession);
   render();
 }
@@ -2228,7 +2240,8 @@ const bridge = {
       projectForm();
       return;
     }
-    if (location.hash === '#library') history.replaceState(null, '', location.href.split('#')[0]);
+    if (['#library', '#reader'].includes(location.hash))
+      history.replaceState(null, '', location.href.split('#')[0]);
     dialog.close();
     reviewing = false;
     tab = 5;
@@ -2405,8 +2418,11 @@ function refreshExtras() {
 }
 
 bootTeam();
+const center = createReader(readerDirectory, readerIcons);
 const libUI = createLibrary();
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#reader' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
+    go(6);
   if (location.hash === '#library' && !loading && !pendingSave && !dialog.open && !reviewing)
     libUI.home();
 });

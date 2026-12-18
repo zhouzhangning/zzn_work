@@ -279,6 +279,89 @@ test('Worker enforces per-account private routing, revocation and a single owner
     cookies.push(token.split('=')[0] + '=' + value);
   }
   const [admin, collab, view, other] = cookies;
+
+  const reader = (cookie, uid, body) => api('reader', cookie, body, { 'X-Orbit-Account': uid });
+  assert.equal((await api('reader', '')).status, 401);
+  assert.equal((await api('reader', collab)).status, 401);
+  assert.equal((await reader(collab, OWNER)).status, 401);
+  const setupReader = { op: 'setup', starters: false };
+  const opened = await (await reader(collab, lin, setupReader)).json();
+  assert.equal(opened.initialized, true);
+  assert.deepEqual(opened.list, []);
+  const settings = { topic: 1, keywords: '', freq: '每日' };
+  const local = {
+    id: 'testfile',
+    items: [{ title: 'Article', url: 'https://example.com/entry', date }],
+  };
+  const file = { info: { id: local.id, name: 'local', type: 'XML' }, settings };
+  const pending = {
+    info: { id: 'pending', url: 'https://example.com/feed', name: 'pending' },
+    settings,
+  };
+  const prefs = {
+    section: 'all',
+    topic: '',
+    source: '',
+    q: 'Article',
+    time: 0,
+    type: '',
+    who: '',
+    layout: 'list',
+    view: '',
+  };
+  const cols = [0, 1, 2, 3, 4, 5];
+  const state = {
+    read: [],
+    pins: [],
+    saved: [],
+    less: [],
+    notes: {},
+    req: {},
+    follow: [],
+    allAuthors: true,
+    prefs,
+    custom: [{ id: 'abcde', name: 'Test', cols, q: prefs }],
+    cols,
+  };
+  const save = { op: 'save', version: opened.version, state, updates: [file, pending], local };
+  assert.equal((await reader(collab, lin, save)).status, 200);
+  assert.equal((await reader(collab, lin, save)).status, 409);
+  const loaded = await (await reader(collab, lin)).json();
+  assert.equal(loaded.blocks.length, 1);
+  assert.equal(loaded.sources.pending.wait, true);
+  assert.equal(loaded.state.custom[0].q.q, 'Article');
+  const row = loaded.blocks[0].id;
+  state.notes[row] = 'private-note';
+  state.saved.push(row);
+  state.read.push(row);
+  const marked = {
+    op: 'save',
+    version: loaded.version,
+    state,
+    updates: [{ ...file, settings: { ...settings, gone: true } }],
+  };
+  assert.equal((await reader(collab, lin, marked)).status, 200);
+  const kept = await (await reader(collab, lin, setupReader)).json();
+  assert.equal(kept.list.length, 2);
+  assert.equal(kept.blocks[0].id, row);
+  assert.equal(kept.state.notes[row], 'private-note');
+  assert.equal((await reader(collab, lin, { op: 'preview', url: pending.info.url })).status, 422);
+  const bad = {
+    ...marked,
+    version: kept.version,
+    state: { ...state, notes: {} },
+    updates: [{ ...pending, settings: { ...settings, topic: 99 } }],
+  };
+  assert.equal((await reader(collab, lin, bad)).ok, false);
+  const after = await (await reader(collab, lin)).json();
+  assert.equal(after.version, kept.version);
+  assert.equal(after.state.notes[row], 'private-note');
+  assert.equal((await (await reader(admin, OWNER)).json()).initialized, false);
+  assert.deepEqual(
+    await (await api('reader?since=' + kept.seq, collab, null, { 'X-Orbit-Account': lin })).json(),
+    { seq: kept.seq, same: true },
+  );
+
   assert.equal((await sign()).status, 403);
   assert.equal((await api('team', token)).status, 401);
   assert.equal((await api('team/history?pid=' + id, collab)).status, 403);
@@ -308,6 +391,7 @@ test('Worker enforces per-account private routing, revocation and a single owner
   assert.equal((await api('team/manage', admin, { kind: 'status', version, changes })).status, 200);
   assert.equal((await api('team', collab)).status, 401);
   assert.equal((await api('workspace', collab)).status, 401);
+  assert.equal((await reader(collab, lin)).status, 401);
 });
 test('only a fresh revision may restore a team snapshot, without deleting subsequent activity', async (t) => {
   const { api, token } = await setup(t);
