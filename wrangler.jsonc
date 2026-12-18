@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "zznwork",
+  "name": "w",
   "main": "cloud/worker.mjs",
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
