@@ -25,28 +25,29 @@ npm run check
 
 测试使用临时存储，覆盖登录保护、并发冲突、恢复、跨块文档与快照保留。第二条命令只检查打包结果。原版仍可用 `build.cmd` 构建。
 
-## 首次发布到自己的 Cloudflare 账户
+## 线上结构与更新
 
-先验证 Cloudflare 注册邮箱。登录 Wrangler 后检查账号和 `wrangler.jsonc` 内的 Worker 名称。首次部署会创建 SQLite 存储，后续保持 Durable Object 类名、实例名和迁移历史不变。
+唯一的公开入口是 Cloudflare Pages。项目名为 `zznw`，生产分支为 `main`。Pages 只发布 `pages/public/` 中的入口程序，使用服务绑定 `ORBIT` 把请求交给同一账号的私有 Worker `w`。Worker 校验登录、处理数据库读写并提供界面，关闭了独立的 workers.dev 网址和预览网址。Pages 预览域名也会被入口程序拒绝。
+
+在这台电脑的本地仓库中，正常提交并推送 main 即可。Git 钩子只在成功推送到原仓库的 main、当前分支为 main 且工作区干净时运行。它先执行测试，随后更新 Worker 和 Pages。如果发布失败，GitHub 上的提交仍然有效。在干净的 main 上手动重试可以使用以下命令。
 
 ```powershell
-npx wrangler login
-npx wrangler whoami
+npm test
 npm run deploy
-npx wrangler secret put ORBIT_KEY
 ```
 
-使用密码管理器生成 32 位随机字母数字登录码，在最后一步按提示输入。没有配置有效的 `ORBIT_KEY` 时网站拒绝访问。以后再次运行最后一条命令可更换登录码。不要在 Git、聊天、构建参数或前端代码中写入真实登录码。已配置好登录码的站点更新时只需 `npm run deploy`，已有的 Secret 会保留。
+仅需重试 Pages 发布时可运行 `npm run deploy:pages`。已配置的 Worker Secret 会保留。不要在聊天、Git、前端、命令参数或构建日志中写入真实登录码。登录码只在 Worker 上配置，在其他设备登录时使用同一个码。需要更换时运行 `npx wrangler secret put ORBIT_KEY`，按提示输入新的随机登录码，并同步更新自己的密码管理器。轮换后旧会话和旧登录码都会失效。
 
-## 主分支发布
+### 在其他电脑上开发
 
-选择一种发布方式，避免同一提交重复部署。
+首次克隆后执行 `npm ci`。本地开发和测试无需云账号。发布时先验证 Cloudflare 注册邮箱，再运行以下命令并核对账号。
 
-1. 在已经登录 Wrangler 的本机，项目提供可选的 Git 钩子。它只处理本仓库成功推送到 origin/main 的更新，且要求当前处于 main、工作区干净。测试通过后调用本机 Wrangler。它不监听其他电脑或 GitHub 网页上的变更。推送成功后若部署失败，请检查终端输出并在解决问题后运行 `npm run deploy`。在此仓库运行 `git config --local orbit.deployOnPush false` 即可禁用。
-2. GitHub Actions 工作流会在 main 更新时测试和检查打包。要让 GitHub 直接发布，在仓库 Settings → Secrets and variables → Actions 添加 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，令牌限目标账户的 Worker 发布权限。关闭本机钩子，在 Actions 页面手动运行一次 Orbit on Cloudflare，确认 Publish main 成功。没有这两个密钥时工作流跳过发布。站点登录码只存在 Worker Secret 中。
-3. 也可以在 Cloudflare 控制台选择该 Worker → Settings → Builds → Connect，只授权目标 GitHub 仓库，生产分支选 main，构建命令填 `npm test`，发布命令填 `npm run deploy`。这种方式下保持 GitHub Actions 仅测试并关闭本机钩子。
+```powershell
+npx wrangler login --use-keyring --scopes account:read user:read workers_scripts:write pages:write
+npx wrangler whoami
+```
 
-需要在新克隆中启用第 1 种方式时，先确认同名钩子不存在，且 Git 使用默认 hooks 目录。此钩子针对原仓库的 HTTPS 地址。其他仓库需要先调整文件中的地址。
+如需在新克隆中启用自动发布，先检查 `cloud/reference-transaction`，并确认未设置自定义 Git 钩子目录。钩子只对原仓库 HTTPS 地址生效。
 
 ```powershell
 if (!(Test-Path -LiteralPath .git/hooks/reference-transaction)) {
@@ -55,7 +56,21 @@ if (!(Test-Path -LiteralPath .git/hooks/reference-transaction)) {
 }
 ```
 
-[Cloudflare GitHub Actions 文档](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/) · [Workers Builds 接入 Git](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/) · [SQLite 存储和免费用量](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+GitHub Actions 默认对 main 的每次推送执行测试和打包检查。要让来自任何设备的推送都在 GitHub 自动发布，在仓库 Actions Secrets 中配置 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN`，令牌限目标账号的 Workers Scripts 和 Pages 编辑权限。此时请用 `git config --local orbit.deployOnPush false` 关闭本机钩子，避免重复发布。无需把个人登录码交给 GitHub。
+
+### 首次部署到其他账号
+
+在新账号创建独立的 Pages 直接上传项目，生产分支设为 main。检查实际分配的域名，同步调整 `pages/wrangler.jsonc`、`pages/public/_worker.js`、`package.json` 和测试中的项目名与域名。切勿覆盖已有站点。依次执行下列命令，使用密码管理器生成至少 32 位的随机字母数字登录码，在第二步的安全提示中输入。
+
+```powershell
+npx wrangler deploy
+npx wrangler secret put ORBIT_KEY
+npm run deploy:pages
+```
+
+请保持后端 Worker 名称、Durable Object 类名、实例名和迁移历史不变，以免后续部署连接到空数据库。
+
+[Cloudflare Pages 服务绑定](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings) · [GitHub Actions 发布](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/) · [SQLite 存储和免费用量](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 
 ## 从本机迁移
 

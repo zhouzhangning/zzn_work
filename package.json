@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --var ORBIT_KEY:local-only-orbit-personal",
     "test": "node --test tests/cloud.test.mjs",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy && npm run deploy:pages",
+    "deploy:pages": "wrangler pages deploy --cwd pages --project-name zznw --branch main",
     "check": "wrangler deploy --dry-run"
   },
   "devDependencies": {

@@ -8,7 +8,7 @@ while read -r old new ref; do
   [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || continue
   [ "$(git rev-parse HEAD)" = "$new" ] || continue
   [ "$(git remote get-url --push origin)" = https://github.com/zhouzhangning/zzn_work.git ] || continue
-  if [ -n "$(git status --porcelain)" ] || [ -n "$(git ls-files --others -- src/main/resources/static)" ]; then
+  if [ -n "$(git status --porcelain)" ] || [ -n "$(git ls-files --others -- src/main/resources/static pages/public)" ]; then
     echo "Orbit: skipped deployment because the working tree contains unpublished changes." >&2
     continue
   fi

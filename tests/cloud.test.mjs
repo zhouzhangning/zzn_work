@@ -1,11 +1,43 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createTestHarness } from 'wrangler';
 import { empty } from '../cloud/validate.mjs';
 
 const configPath = 'wrangler.jsonc';
 const key = randomBytes(32).toString('base64url');
+test('Pages serves the production host and forwards authenticated requests to the private Worker', async t => {
+  // The Wrangler test harness requires a Worker-style entry even for a Pages _worker.js.
+  const proxy = 'tests/pages.worker.jsonc';
+  const pages = JSON.parse(readFileSync('pages/wrangler.jsonc', 'utf8'));
+  const backend = JSON.parse(readFileSync(configPath, 'utf8'));
+  assert.deepEqual(pages.services, JSON.parse(readFileSync(proxy, 'utf8')).services);
+  assert.equal(pages.services[0].service, backend.name);
+  assert.equal(backend.workers_dev, false);
+  const service = createTestHarness({ workers: [
+    { configPath: proxy }, { configPath, secrets: { ORBIT_KEY: key } }
+  ] });
+  t.after(() => service.close());
+  await service.listen();
+  const origin = 'https://' + pages.name + '.pages.dev';
+  const entry = service.getWorker();
+  const send = (path, options = {}) => entry.fetch(origin + path, { redirect: 'manual', ...options });
+  assert.equal((await entry.fetch('https://preview.zznw.pages.dev/')).status, 404);
+  assert.match(await (await send('/')).text(), /登录个人工作台/);
+  assert.equal((await send('/api/workspace')).status, 401);
+  const signIn = await send('/session', { method: 'POST', headers: { Origin: origin },
+    body: new URLSearchParams({ key }) });
+  assert.equal(signIn.status, 303);
+  const cookie = signIn.headers.get('set-cookie');
+  assert.match(cookie, /^__Host-orbit=.*; Secure/);
+  const headers = { Cookie: cookie.split(';')[0], 'X-Orbit': 'personal-v1' };
+  assert.match(await (await send('/', { headers })).text(), /data-cloud="true"/);
+  assert.equal((await send('/orbit.js', { headers })).status, 200);
+  assert.equal((await send('/api/workspace', { headers })).status, 200);
+  assert.equal((await send('/api/library', { headers })).status, 200);
+});
+
 async function runtime(t, secret) {
   const server = createTestHarness({ workers: [{ configPath, secrets: { ORBIT_KEY: secret } }] });
   t.after(() => server.close());
