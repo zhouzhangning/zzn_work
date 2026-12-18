@@ -1,3 +1,4 @@
+import { discoveryTitle, sections, interests, shuffle, sample, keyTitle } from './reader-policy.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import {
   allowed,
@@ -32,11 +33,7 @@ function order(a) {
   return v;
 }
 function rule(x) {
-  requireThat(
-    obj(x) &&
-      ['picks', 'all', 'people', 'saved'].includes(x.section) &&
-      ['digest', 'list', 'cols'].includes(x.layout),
-  );
+  requireThat(obj(x) && sections.includes(x.section) && ['digest', 'list', 'cols'].includes(x.layout));
   requireThat(x.source === '' || (typeof x.source === 'string' && x.source.split('|').every(sourceKey)));
   requireThat(x.topic === '' || (typeof x.topic === 'string' && /^[0-5]$/.test(x.topic)));
   return {
@@ -62,6 +59,13 @@ function cleanState(x) {
     read: ids(x.read, itemKey),
     unreadIds: ids(x.unreadIds || [], itemKey),
     saved: ids(x.saved, itemKey, 1500),
+    later: ids(x.later ?? [], itemKey, 1500),
+    interests: str(x.interests ?? interests, 250),
+    collapse: x.collapse !== false,
+    calendar: x.calendar === true,
+    layouts: {},
+    positions: {},
+
     less: ids(x.less, itemKey),
     pins: ids(x.pins, itemKey, 100),
     follow: ids(x.follow, (v) => typeof v === 'string' && v.length <= 100, 300),
@@ -75,6 +79,12 @@ function cleanState(x) {
       return { id: str(c.id, 40), name: str(c.name, 22), cols: order(c.cols), q: rule(c.q) };
     }),
   };
+  for (const k of sections) {
+    const layout = x.layouts?.[k];
+    if (['digest', 'list', 'cols'].includes(layout)) a.layouts[k] = layout;
+  }
+  for (const k of [...sections, ...a.custom.map((c) => c.id)])
+    if (itemKey(x.positions?.[k])) a.positions[k] = x.positions[k];
   for (const [k, v] of Object.entries(x.notes)) {
     requireThat(itemKey(k));
     if (v) a.notes[k] = str(v, 4000);
@@ -148,6 +158,7 @@ function initialFeed(s, env) {
 function protectedIds(p) {
   return new Set([
     ...(p?.saved || []),
+    ...(p?.later || []),
     ...(p?.pins || []),
     ...Object.keys(p?.notes || {}),
     ...Object.keys(p?.req || {}),
@@ -261,12 +272,15 @@ export class OrbitReader extends DurableObject {
       list = [];
     const blocks = merged(
       records.map((s) => {
-        const { settings, etag, modified, next, failures, success, checked, error, ...info } = s;
+        const { settings, etag, modified, next, failures, success, checked, error, lastNew, ...info } =
+          s;
         list.push(info);
-        sources[s.id] = { ...settings, error, failures, success, checked, next };
+        sources[s.id] = { ...settings, error, failures, success, checked, next, lastNew: lastNew || 0 };
         return { source: s, items: this.read(s.id) };
       }),
     );
+    const known = new Set(blocks.map((t) => t.id));
+    for (const item of this.read('@discover')) if (!known.has(item.id)) blocks.push(item);
     return {
       seq,
       version,
@@ -278,6 +292,136 @@ export class OrbitReader extends DurableObject {
       now: Date.now(),
     };
   }
+
+  // Explicit opt-in only. Adding a bundle never changes existing feed choices.
+  async addBundle(x) {
+    const ids = { robot: ['ieee', 'nvidia', 'arxivRo'], people: ['fb', 'pod'] };
+    requireThat(typeof x.name === 'string' && Object.hasOwn(ids, x.name));
+    const added = this.ctx.storage.transactionSync(() => {
+      const existing = new Set(this.sources().map((s) => s.id));
+      const missing = ids[x.name].filter((id) => !existing.has(id));
+      requireThat(existing.size + missing.length <= 50, 422, '这些订阅会超过 50 个来源的上限。');
+      for (const k of missing) {
+        const s = initialFeed(listById.get(k), this.env);
+        s.settings.hide = true;
+        s.settings.freq = '每日';
+        this.saveFeed(s);
+      }
+      if (missing.length) this.tick();
+      return missing.length;
+    });
+    if (added) await this.schedule();
+    return { added };
+  }
+  // Recommendations are isolated from subscription storage. Only trusted
+  // directory IDs can trigger a request, never a URL supplied by the client.
+  async discover() {
+    const now = Date.now(),
+      used = new Set(this.sources().map((s) => s.id));
+    const choices = shuffle(catalog.filter((s) => !used.has(s.id)));
+    if (!choices.length)
+      return { items: [], reason: '已订阅或停用目录中的全部来源，可检查订阅更新或随机回顾。' };
+    const { fetches, times } = this.get('discover-limit', { fetches: [], times: {} });
+    const recent = fetches.filter((t) => t > now - hour);
+    const available = choices.filter((s) => !(times[s.id] > now - 15 * 60000));
+    const focused = available.find((s) =>
+      [
+        'bair',
+        'arxivAi',
+        'arxivRo',
+        'techcrunch',
+        'ieee',
+        'github',
+        'nvidia',
+        'hf',
+        'deepmind',
+        'claude',
+        'openai',
+        'gh',
+      ].includes(s.id),
+    );
+    if (focused) available.unshift(...available.splice(available.indexOf(focused), 1));
+    const fetchable = available.slice(0, Math.min(2, Math.max(0, 30 - recent.length)));
+    for (const s of fetchable) {
+      recent.push(now);
+      times[s.id] = now;
+    }
+    if (fetchable.length) this.put('discover-limit', { fetches: recent, times });
+    const results = await Promise.all(
+      fetchable.map(async (s) => {
+        try {
+          return { s, items: (await fetchFeed(s, this.env)).items };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return this.ctx.storage.transactionSync(() => {
+      const sources = this.sources(),
+        newIds = new Set(sources.map((s) => s.id));
+      const cache = this.read('@pool').filter((t) => !newIds.has(t.feed) && t.at > now - 6 * hour);
+      const candidates = [];
+      for (const result of results) {
+        if (!result || newIds.has(result.s.id)) continue;
+        const { s, items } = result;
+        for (const item of merged([{ source: s, items }])) {
+          const title = discoveryTitle(item);
+          if (title) candidates.push({ ...item, title, explore: true, historical: false });
+        }
+      }
+      const prior = this.read('@discover');
+      const ban = new Set(prior.map(keyTitle));
+      const bannedIds = new Set(prior.map((t) => t.id));
+      for (const source of sources)
+        for (const t of this.read(source.id)) {
+          ban.add(keyTitle(t));
+          bannedIds.add(t.id);
+        }
+      const pool = new Map();
+      for (const item of [...candidates, ...cache.map((t) => t.item)]) {
+        if (
+          !bannedIds.has(item.id) &&
+          !ban.has(keyTitle(item)) &&
+          item.published <= Date.now() &&
+          !pool.has(item.id)
+        )
+          pool.set(item.id, item);
+      }
+      const draw = sample([...pool.values()]);
+      const protectedKeys = protectedIds(this.get('user'));
+      if (draw.length) {
+        let n = 0;
+        this.write(
+          '@discover',
+          [...draw, ...prior].filter((t) => protectedKeys.has(t.id) || n++ < 240),
+        );
+        this.tick();
+      }
+      const fetched = new Set(candidates.map((t) => t.id));
+      const dates = new Map(cache.map((t) => [t.item.id, t.at]));
+      for (const item of draw) pool.delete(item.id);
+      this.write(
+        '@pool',
+        [...pool.values()].slice(0, 300).map((item) => ({
+          item,
+          feed: item.paths[0][0],
+          at: fetched.has(item.id) ? now : dates.get(item.id),
+        })),
+      );
+      return {
+        items: draw,
+        live: draw.some((t) => fetched.has(t.id)),
+        reason: draw.length
+          ? ''
+          : fetchable.length && results.every((t) => !t)
+            ? '本次来源暂时不可用，可以重试或随机回顾。'
+            : fetchable.length
+              ? '本次没有找到新文章，可以再换一批。'
+              : '当前已看完可用的随机内容，请稍后再试或随机回顾。',
+      };
+    });
+  }
+
   scheduled(s) {
     return !s.local && !s.settings.paused && !s.settings.wait && s.next > 0;
   }
@@ -310,7 +454,9 @@ export class OrbitReader extends DurableObject {
   save(x, local) {
     const version = this.get('version', 0);
     requireThat(version === x.version, 409, '其他设备已更新信息中心。请刷新后核对。');
-    const state = cleanState(x.state);
+    const priorState = this.get('user');
+    // Keep V2-only fields when an older open tab saves its V1 state.
+    const state = cleanState(obj(x.state) && priorState ? { ...priorState, ...x.state } : x.state);
     this.put('user', state);
     const records = this.sources(),
       table = new Map(records.map((s) => [s.id, s]));
@@ -336,7 +482,7 @@ export class OrbitReader extends DurableObject {
           k,
           this.read(k).filter((t) => ids.has(t.id)),
         );
-        Object.assign(s, emptyFeed());
+        Object.assign(s, emptyFeed(), { lastNew: 0 });
       } else if (s.local && !prior) {
         requireThat(local?.length && x.local.id === k);
         this.write(k, local);
@@ -358,6 +504,12 @@ export class OrbitReader extends DurableObject {
           }
         }
       } else s.next = 0;
+      if (!prior || cfg.gone) {
+        const discovered = this.read('@discover');
+        const protectedSet = protectedIds(state);
+        const rest = discovered.filter((t) => t.paths[0][0] !== s.id || protectedSet.has(t.id));
+        if (discovered.length !== rest.length) this.write('@discover', rest);
+      }
       this.saveFeed(s);
       table.set(k, s);
     }
@@ -394,6 +546,8 @@ export class OrbitReader extends DurableObject {
         return Response.json(this.view(null));
       }
       requireThat(this.get('uid'), 409, '请先启用信息中心。');
+      if (x.op === 'bundle') return Response.json(await this.addBundle(x));
+      if (x.op === 'discover') return Response.json(await this.discover());
       if (x.op === 'preview') return Response.json(await this.preview(x));
       if (x.op === 'sync') {
         const now = Date.now();
@@ -478,6 +632,8 @@ export class OrbitReader extends DurableObject {
           if (!result.unchanged) {
             const old = this.read(s.id);
             const items = keep(result.items, old, this.get('user'), now);
+            const ids = new Set(old.map((t) => t.id));
+            if (items.some((t) => !ids.has(t.id))) live.lastNew = now;
             if (JSON.stringify(items) !== JSON.stringify(old)) this.write(s.id, items);
             live.modified = result.modified;
             live.etag = result.etag;

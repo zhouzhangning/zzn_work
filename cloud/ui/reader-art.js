@@ -81,3 +81,38 @@ function cover(name) {
   }
   return `<svg width="100%" height="100%" aria-hidden="true" viewBox="0 0 416 144" preserveAspectRatio="xMidYMid slice" style="display:block"><defs><linearGradient id="${id}b" x1="0" x2="1" y1="0" y2=".65"><stop stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></linearGradient><linearGradient id="${id}c" x2=".24" y2=".94"><stop stop-color="${c3}"/><stop offset="1" stop-color="${c2}"/></linearGradient><linearGradient id="${id}t" x2="1" y2="1"><stop stop-color="${c0}"/><stop offset="1" stop-color="${c3}"/></linearGradient><pattern id="${id}g" width="50" height="23" patternUnits="userSpaceOnUse">${stroke('M0 0L50 23M50 0L0 23', c2, 0.55)}</pattern></defs><rect width="416" height="144" fill="url(#${id}b)"/><rect width="416" height="144" fill="url(#${id}g)" opacity=".15"/><g opacity=".5">${dot(84, 101, 3, c3) + dot(323, 38, 3, c2) + dot(117, 119, 2, c2) + plus(74, 38) + plus(338, 98) + plus(104, 74) + plus(301, 114)}</g>${body}</svg>`;
 }
+
+function picture(t) {
+  const text = policy.headline(t);
+  const k = /mobile|移动端|权限|policy|手机|隐私/.test(text)
+    ? 0
+    : /\bmcp\b|接口|integration|connector|连接器/.test(text)
+      ? 1
+      : /evaluat|benchmark|评估|评测|对比|指标|metrics/.test(text)
+        ? 2
+        : -1;
+  if (k < 0) return cover(artOf(t));
+  const [bg, mid, tint, solid, dark] = [
+    ['#f5f2ff', '#e8e2ff', '#aa96ff', '#7255ed', '#4c33bd'],
+    ['#f1f8ff', '#dceeff', '#7dc9ff', '#368af1', '#1e59ba'],
+    ['#fff7f1', '#ffebd8', '#ffa876', '#f47738', '#bc481a'],
+  ][k];
+  const n = 'shape' + ++picN;
+
+  const plate = (x, y, w, h, face, rot = 0) =>
+    `<g transform="translate(${x} ${y}) rotate(${rot})"><rect x="2" y="6" width="${w}" height="${h}" rx="9" fill="${dark}"/><rect x="1" y="3" width="${w}" height="${h}" rx="9" fill="${tint}"/><rect width="${w}" height="${h}" rx="9" fill="${face}" stroke="white" stroke-width="1.4"/></g>`;
+  const ink = 'url(#' + n + 'paint)';
+  let shape = '';
+  if (k === 0) {
+    shape = `<g transform="translate(176 12) rotate(-14 26 50)">${plate(0, 0, 56, 89, ink)}<rect x="5" y="5" width="46" height="77" rx="6" fill="white"/><rect x="19" y="8" width="19" height="3" rx="2" fill="${dark}"/><path d="M12 21H43M12 26H31M12 67H43M12 72H34" stroke="${tint}" stroke-width="2.5" stroke-linecap="round"/></g>
+  <g transform="translate(224 53) rotate(8)">${plate(-9, -13, 63, 29, ink)}<rect x="-2" y="-7" width="48" height="17" rx="8" fill="${dark}" opacity=".55"/><circle cx="36" cy="1.5" r="10" fill="white"/><path d="M32 2l3 3 5-7" fill="none" stroke="${solid}" stroke-width="2.4"/></g>
+  <g transform="translate(151 58) rotate(-12)"><path d="M-19 -9 0 -17 19 -9V3Q18 16 0 25Q-18 16 -19 3Z" fill="${ink}" stroke="white" stroke-width="2"/><path d="M-8 1l6 6 11-13" fill="none" stroke="white" stroke-width="4" stroke-linecap="round"/></g>`;
+  } else if (k === 1) {
+    shape = `<g transform="translate(136 24) rotate(-10 33 30)">${plate(0, 0, 57, 67, 'white')}<path d="M10 15H38M10 22H27" stroke="${tint}" stroke-width="3.5" stroke-linecap="round"/><path d="M14 54V43M25 54V36M36 54V28" stroke="${solid}" stroke-width="7"/></g>
+  <path d="M194 64C218 64 210 32 235 32M194 64C222 64 210 85 250 85" stroke="${dark}" stroke-width="4" fill="none"/><g transform="translate(235 11) rotate(8 22 20)">${plate(0, 0, 48, 42, ink)}<path d="M17 13l-9 8 9 7m14-15 9 8-9 7m-6-18-4 22" stroke="white" stroke-width="3" fill="none"/></g>
+  <g transform="translate(253 66)"><path d="M0 6V23A17 6 0 0 0 34 23V6" fill="${ink}"/><ellipse cx="17" cy="6" rx="17" ry="6" fill="${tint}" stroke="white"/><path d="M0 14A17 6 0 0 0 34 14" stroke="white" fill="none"/></g><rect x="183" y="50" width="28" height="28" rx="8" fill="${ink}" stroke="white" stroke-width="2"/><circle cx="197" cy="64" r="6" stroke="white" stroke-width="3" fill="none"/>`;
+  } else {
+    shape = `<g transform="translate(147 16) rotate(-5 50 36)">${plate(0, 0, 110, 77, 'white')}<path d="M11 15h40M11 22h23" stroke="${tint}" stroke-width="4" stroke-linecap="round"/><path d="M12 63H98M12 47H98" stroke="${mid}" stroke-width="2"/>${[15, 27, 20, 40, 32].map((h, i) => `<rect x="${14 + 17 * i}" y="${62 - h}" width="10" height="${h}" fill="${i === 3 ? ink : tint}" rx="2"/>`).join('')}<path d="M18 40L36 28 52 34 70 14 88 22" stroke="${dark}" fill="none" stroke-width="2.4"/></g><circle cx="260" cy="74" r="24" fill="${dark}"/><circle cx="259" cy="70" r="23" fill="${ink}" stroke="white" stroke-width="2"/><path d="M248 70l7 7 15-16" stroke="white" stroke-linecap="round" stroke-width="5" fill="none"/>`;
+  }
+  return `<svg width="100%" height="100%" viewBox="0 0 416 116" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="${n}paint" x2="0.8" y2="1"><stop stop-color="${tint}"/><stop offset="0.65" stop-color="${solid}"/><stop offset="1" stop-color="${dark}"/></linearGradient><linearGradient id="${n}bg"><stop stop-color="${bg}"/><stop offset="1" stop-color="${mid}"/></linearGradient><pattern id="${n}dot" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r=".85" fill="${dark}" opacity=".16"/></pattern></defs><rect width="416" height="116" fill="url(#${n}bg)"/><rect width="416" height="116" fill="url(#${n}dot)"/><ellipse cx="204" cy="101" rx="86" ry="7" fill="${solid}" opacity=".10"/><path d="M0 65H83L113 34H141M416 42H351L313 78H278" stroke="${solid}" opacity=".45" stroke-dasharray="4 4" fill="none"/><circle cx="83" cy="65" r="4" fill="${tint}"/><circle cx="351" cy="42" r="4" fill="${tint}"/><path d="M90 23v12m-6-6h12M326 87v12m-6-6h12" stroke="${tint}" stroke-width="2"/>${shape}</svg>`;
+}

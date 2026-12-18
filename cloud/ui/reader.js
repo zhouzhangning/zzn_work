@@ -37,6 +37,12 @@ function createReader({ catalog, tags }, icoMap) {
     read: [],
     unreadIds: [],
     saved: [],
+    later: [],
+    interests: ReaderPolicy.interests,
+    collapse: true,
+    calendar: false,
+    layouts: {},
+    positions: {},
     less: [],
     pins: [],
     notes: {},
@@ -120,12 +126,23 @@ function createReader({ catalog, tags }, icoMap) {
   function redraw() {
     if (active() && !loading && !storageError) render();
   }
-  function hydrate(res) {
+  function hydrate(res, manual = false) {
+    const hadItems = data.blocks.some((t) => !t.explore);
+    const previousIds = new Set(data.blocks.map((t) => t.id));
+    if (!hadItems || manual || allowNext || data.pane === 'manage' || !ready) held.clear();
+    else if (!pending() && active() && window.scrollY > 80) {
+      for (const t of res.blocks)
+        if (!t.explore && !previousIds.has(t.id) && t.published <= Date.now()) held.add(t.id);
+    }
+    allowNext = false;
+
     const list = new Map(structuredClone(catalog).map((s) => [s.id, s]));
     for (const s of res.list) list.set(s.id, s);
     const current = new Set(res.blocks.map((t) => t.id));
+    for (const id of held) if (!current.has(id)) held.delete(id);
+
     const fields = { ...defaults(), ...res.state };
-    for (const k of ['read', 'unreadIds', 'saved', 'less', 'pins'])
+    for (const k of ['read', 'unreadIds', 'saved', 'later', 'less', 'pins'])
       fields[k] = fields[k].filter((id) => current.has(id));
     const read = new Set(fields.read),
       unread = new Set(fields.unreadIds);
@@ -155,9 +172,9 @@ function createReader({ catalog, tags }, icoMap) {
       )
         return;
       if (!res.same) {
-        hydrate(res);
+        hydrate(res, force);
         redraw();
-      } else if (day() !== renderDay) redraw();
+      } else if (day() !== renderDay || (Date.now() - dayClock > 60000 && window.scrollY < 90)) redraw();
       else if (problem) {
         problem = '';
         redraw();
@@ -212,7 +229,7 @@ function createReader({ catalog, tags }, icoMap) {
     } finally {
       saving = false;
       redraw();
-      checkLater(changed ? 30 : undefined);
+      checkLater(changed || allowNext ? 80 : undefined);
     }
   }
   function reload() {
@@ -240,9 +257,12 @@ function createReader({ catalog, tags }, icoMap) {
   async function sync(id) {
     if (saving || dirty()) return tell('请先等阅读记录保存完成。');
     dialog.close();
+    allowNext = true;
+    held.clear();
     const out = await post({ op: 'sync', id });
     tell(out.queued ? '已安排更新 ' + out.queued + ' 个来源' : '一分钟内刚检查过，或暂无可更新的来源。');
     checkLater(500);
+    redraw();
   }
   function notice() {
     return problem
@@ -274,7 +294,7 @@ function createReader({ catalog, tags }, icoMap) {
     if (has(name, id)) ls.splice(ls.indexOf(id), 1);
     else ls.push(id);
   };
-  const visiblePaths = (t) => t.paths.filter(([k]) => conf(k) && !conf(k).gone);
+  const visiblePaths = (t) => (t.explore ? [] : t.paths.filter(([k]) => conf(k) && !conf(k).gone));
   const lead = (t) => src((visiblePaths(t)[0] || t.paths[0])[0]),
     url = (t) => (visiblePaths(t)[0] || t.paths[0])[1];
   const topics = (t) => [
@@ -303,85 +323,335 @@ function createReader({ catalog, tags }, icoMap) {
           .toLowerCase()
           .includes(word),
       );
-  const matchRule = (t, k) =>
-    !conf(k).keywords ||
-    conf(k)
-      .keywords.split(/[,，、]/)
-      .filter((a) => a.trim())
-      .some((a) => within(t, a.trim()));
 
-  function pickSet() {
-    const chosen = new Map(),
-      counts = new Map(),
-      u = S();
-    const eligible = u.blocks.filter(
-      (t) =>
-        !has('less', t.id) &&
-        visiblePaths(t).some(([k]) => !conf(k).hide && matchRule(t, k)) &&
-        t.published <= Date.now(),
+  const policy = ReaderPolicy,
+    dayMs = 86400000;
+  const activePath = (k) =>
+    conf(k) && !conf(k).gone && !conf(k).stopped && !conf(k).paused && !conf(k).wait;
+  const eligibleForFeed = (t) => !t.explore && t.published <= Date.now() && !held.has(t.id);
+  const topicsAllowed = (t) =>
+    visiblePaths(t).filter(
+      ([k]) =>
+        activePath(k) &&
+        !conf(k).hide &&
+        (!conf(k).keywords || policy.hit(t, policy.keywords(conf(k).keywords))),
     );
-    const fresh = eligible.filter((t) => age(t) === 0);
-    const todayOnly = fresh.length > 0;
-    const score = (t) =>
-      (has('pins', t.id) ? 100 : 0) +
-      (visiblePaths(t).some(([k]) => conf(k).keywords && matchRule(t, k)) ? 10 : 0) +
-      (visiblePaths(t).length > 1 ? 2 : 0);
-    const list = todayOnly ? fresh : eligible;
-    const points = new Map(list.map((t) => [t, score(t)]));
-    list.sort((a, b) => points.get(b) - points.get(a) || b.published - a.published);
-    // Rotate publishers so a burst from one changelog cannot fill the first row.
-    for (let round = 0; round < 3 && chosen.size < 12; round++) {
-      for (const t of list) {
-        const k = lead(t).id;
-        if (chosen.has(t.id) || (counts.get(k) || 0) > round) continue;
-        counts.set(k, (counts.get(k) || 0) + 1);
-        chosen.set(t.id, chosen.size + 1);
-        if (chosen.size === 12) break;
-      }
-    }
-    return { chosen, todayOnly };
-  }
+  const userMatch = (t) => policy.hit(t, policy.keywords(data.interests));
+  const focusTerm = (t) =>
+    userMatch(t) ||
+    topicsAllowed(t)
+      .map(([k]) => policy.hit(t, policy.keywords(conf(k).keywords)))
+      .find(Boolean) ||
+    '';
+  const isEarlier = (t) => t.published <= Date.now() - dayMs;
+  const positionKey = () => pref().view || pref().section;
+  let held = new Set(),
+    allowNext = false,
+    currentGroups = new Map(),
+    pageRows = [],
+    sessionSeen = new Set(),
+    drawing = false,
+    lastDraw = null,
+    drawId = 0,
+    dayClock = 0;
   const authors = () => [
     ...new Set(
       data.blocks
-        .filter((t) => visiblePaths(t).length)
+        .filter((t) => eligibleForFeed(t) && visiblePaths(t).length)
         .map((t) => t.author)
         .filter(Boolean),
     ),
   ];
   const followed = () => (data.allAuthors ? authors() : data.follow);
-
   const sections = [
     ['picks', '今日精选'],
     ['all', '全部更新'],
-    ['people', '人物与播客'],
+    ['later', '稍后读'],
     ['saved', '已收藏'],
+    ['people', '人物与播客'],
   ];
   function filtered(v = pref()) {
-    const picks = v.section === 'picks' ? pickSet().chosen : new Map();
-    const reads = new Set(S().read);
-    return S()
-      .blocks.filter((t) => {
-        if (v.section === 'saved' ? !has('saved', t.id) : !visiblePaths(t).length) return false;
-        if (v.section === 'picks' && !picks.has(t.id)) return false;
-        if (v.section === 'people' && (!t.author || (!S().allAuthors && !has('follow', t.author))))
-          return false;
-        return (
-          (!v.who || t.author === v.who) &&
-          (!v.source || visiblePaths(t).some(([k]) => v.source.split('|').includes(k))) &&
-          (v.topic === '' || topics(t).includes(Number(v.topic))) &&
-          (!v.type || v.type === t.kind) &&
-          (!v.time || (age(t) >= 0 && age(t) < v.time)) &&
-          (!v.unread || !reads.has(t.id)) &&
-          within(t, v.q)
-        );
-      })
-      .sort(
-        (a, b) =>
-          (v.sort === 'rank' ? (picks.get(a.id) || 100) - (picks.get(b.id) || 100) : 0) ||
-          b.published - a.published,
+    const read = new Set(data.read),
+      later = new Set(data.later),
+      saved = new Set(data.saved),
+      pins = new Set(data.pins),
+      less = new Set(data.less);
+    const rows = data.blocks.filter((t) => {
+      if (t.published > Date.now() || held.has(t.id)) return false;
+      if (
+        v.section === 'saved'
+          ? !saved.has(t.id)
+          : v.section === 'later'
+            ? !later.has(t.id)
+            : t.explore || !visiblePaths(t).length
+      )
+        return false;
+      if (v.section === 'people' && (!t.author || (!data.allAuthors && !has('follow', t.author))))
+        return false;
+      return (
+        (!v.who || t.author === v.who) &&
+        (!v.source || visiblePaths(t).some(([k]) => v.source.split('|').includes(k))) &&
+        (v.topic === '' || topics(t).includes(Number(v.topic))) &&
+        (!v.type || t.kind === v.type) &&
+        (!v.time || (age(t) >= 0 && age(t) < v.time)) &&
+        (!v.unread || !read.has(t.id)) &&
+        within(t, v.q)
       );
+    });
+    if (v.section === 'picks') {
+      const pool = [];
+      for (const item of rows) {
+        if (less.has(item.id)) continue;
+        const paths = topicsAllowed(item);
+        if (!paths.length) continue;
+        pool.push({ item, key: paths[0][0], pin: pins.has(item.id), match: focusTerm(item) });
+      }
+      const picks = (data.calendar ? policy.calendarRank : policy.rank)(pool, Date.now());
+      return v.sort === 'time' ? picks.sort((a, b) => b.published - a.published) : picks;
+    }
+    if (v.section === 'later' && v.sort === 'rank') {
+      const m = new Map(data.later.map((id, i) => [id, i]));
+      return rows.sort((a, b) => m.get(b.id) - m.get(a.id));
+    }
+    return rows.sort((a, b) => b.published - a.published);
   }
+
+  function randomBatch(mode = 'auto') {
+    if (drawing) return;
+    dialog.close();
+    const review = mode === 'review',
+      read = new Set(data.read),
+      less = new Set(data.less);
+    const pool = data.blocks.filter(
+      (t) =>
+        eligibleForFeed(t) &&
+        t.paths.some(([k]) => activePath(k)) &&
+        !less.has(t.id) &&
+        read.has(t.id) === review,
+    );
+    const avoid = new Set(sessionSeen);
+    for (const t of pageRows) avoid.add(policy.keyTitle(t));
+    let result = policy.sample(pool, avoid);
+    // After exhausting the pool, allow unread items to reappear, never the last draw.
+    if (!result.length) {
+      const recent = new Set((lastDraw?.ids || []).map(row).filter(Boolean).map(policy.keyTitle));
+      if (!review && lastDraw?.mode !== 'local' && mode === 'auto')
+        for (const t of pageRows) recent.add(policy.keyTitle(t));
+      if (review || mode === 'local' || !lastDraw) {
+        result = policy.sample(pool, recent);
+        if (result.length) sessionSeen.clear();
+      }
+    }
+    if (!result.length) {
+      if (!review && mode === 'local') {
+        if (!pool.length) return tell('订阅中没有未读内容，可拉取新内容或随机回顾。');
+        result = policy.sample(pool);
+      }
+      if (!review && !result.length) return discover();
+      if (review && !lastDraw && pool.length) result = policy.sample(pool);
+      if (!result.length) return tell('没有更多可回顾的内容，试试拉取新文章。');
+    }
+    displayDraw(
+      result,
+      review ? 'review' : 'local',
+      review ? '随机回顾 · 已读记录保持不变' : '来自你的订阅 · 优先未读',
+    );
+  }
+  function displayDraw(rows, mode, note) {
+    for (const t of rows) sessionSeen.add(policy.keyTitle(t));
+    lastDraw = { ids: rows.map((t) => t.id), note, mode };
+    data.pane = 'draw';
+    currentGroups = new Map();
+    if (active()) {
+      update();
+      window.scrollTo(0, 0);
+    }
+  }
+  async function discover() {
+    if (drawing) return;
+    dialog.close();
+    const token = ++drawId;
+    const before = lastDraw;
+    drawing = true;
+    data.pane = 'draw';
+    redraw();
+    window.scrollTo(0, 0);
+    try {
+      const result = await post({ op: 'discover' });
+      if (token !== drawId || actor !== owner || data.pane !== 'draw') return;
+      if (result.items.length) {
+        const ids = new Set(data.blocks.map((t) => t.id));
+        data.blocks.unshift(...result.items.filter((t) => !ids.has(t.id)));
+        displayDraw(
+          result.items,
+          'remote',
+          result.live ? '已从公开目录拉取 · 未新增订阅' : '来自近期拉取的公开内容 · 未新增订阅',
+        );
+      } else lastDraw = { ids: before?.ids || [], mode: 'remote', note: result.reason };
+    } catch (err) {
+      if (token === drawId && data.pane === 'draw')
+        lastDraw = { ids: before?.ids || [], mode: 'remote', note: '拉取未完成。' + err.message };
+    } finally {
+      drawing = false;
+      if (token === drawId) redraw();
+    }
+  }
+  function leaveDraw() {
+    if (data.pane === 'draw') {
+      drawId++;
+      data.pane = 'read';
+      lastDraw = null;
+    }
+  }
+  const randomButton = (text = '随机读', cls = 'btn ix-random') => act('random', text, 'Shuffle', cls);
+  function drawPage() {
+    currentGroups = new Map();
+    const list = (lastDraw?.ids || []).map(row).filter(Boolean);
+    pageRows = list;
+    const remote = lastDraw?.mode === 'remote',
+      review = lastDraw?.mode === 'review';
+    const more = () =>
+      act(
+        review ? 'reviewDraw' : remote ? 'fetchRandom' : 'nextDraw',
+        '换一批',
+        'Shuffle',
+        'btn primary',
+      );
+    const remaining = list.filter((t) => !has('read', t.id)).length;
+    return `<div class="ix">${notice()}${head('随机读', act('return', '返回阅读', 'ArrowLeft', 'btn'))}
+      <div class="ix-draw panel">
+      <div class="ix-flex"><b>${g('Shuffle', 18)} ${drawing ? '正在拉取新内容…' : lastDraw?.mode === 'local' ? '随机未读' : review ? '随机回顾' : '探索新来源'}</b>
+      ${drawing ? '' : more()}</div>
+      <p aria-live="polite">${drawing ? '正在检查公开目录，自动跳过重复文章和已停用来源。' : E(lastDraw?.note || '')}</p>
+      ${drawing ? '' : `<div class="ix-tools">${remote || review ? act('drawLocal', '抽取订阅未读', 'Mail', 'ix-link') : ''}${remote ? '' : act('fetchRandom', '拉取新内容', 'Radio', 'ix-link')}${review ? '' : act('reviewDraw', '随机回顾', 'History', 'ix-link')}${act('sync', '检查订阅更新', 'RefreshCw', 'ix-link')}${data.blocks.some((t) => t.explore) ? act('trials', '试读记录', 'Clock3', 'ix-link') : ''}</div>`}
+      </div>
+      ${
+        list.length
+          ? `<div class="ix-cards">${list.slice(0, 3).map(card).join('')}</div>${list.length > 3 ? `<section class="ix-stream panel">${list.slice(3).map(line).join('')}</section>` : ''}
+      <div class="ix-continue">${remaining ? act('pageRead', '本批标为已读', 'CheckCheck', 'ix-back') : '<span>这一批读完了</span>'}${drawing ? '' : more()}</div>`
+          : ''
+      }
+      </div>`;
+  }
+  function trialHistory() {
+    const items = data.blocks.filter((t) => t.explore);
+    const results = (q) =>
+      items
+        .filter((t) => within(t, q))
+        .map((t) =>
+          act(
+            'trial:' + t.id,
+            '<span>' +
+              E(t.title) +
+              '<span class="small">' +
+              srcTitle(t) +
+              ' · ' +
+              E(when(t)) +
+              (has('read', t.id) ? ' · 已读' : ' · 未读') +
+              (data.notes[t.id] ? ' · 有笔记' : '') +
+              '</span></span>',
+            data.notes[t.id] ? 'SquarePen' : 'Newspaper',
+            'ix-related',
+          ),
+        )
+        .join('') || tip('没有匹配的试读文章。');
+    pop(
+      '试读记录',
+      stack(
+        tip(
+          '按拉取顺序显示，最近一批在最前。临时保留 240 条，收藏、稍后读、有笔记或关联需求的文章另行保留。',
+        ),
+        field('trialQuery', '搜索标题、来源或笔记', '', 'id="ix-trial-search" maxlength="250"'),
+        '<div class="ix-form" id="ix-trial-results">' + results('') + '</div>',
+      ),
+      act('dismiss', '关闭'),
+      null,
+      true,
+    );
+    $('ix-trial-search').oninput = (e) => {
+      $('ix-trial-results').innerHTML = results(e.target.value);
+    };
+  }
+  const rulePanel = () =>
+    pop(
+      '精选与关注',
+      stack(
+        tip(
+          '近 24 小时最多选 6 条，每个来源最多 2 条，聚合渠道各 1 条。再从近 7 天补充 1 条机器人动态和 1 条命中关注的文章。',
+        ),
+        field(
+          'interests',
+          '关注词',
+          data.interests,
+          'maxlength="250" placeholder="用逗号分隔，命中任意一项"',
+        ),
+        tip('只匹配来源标题和原始标题。清空可关闭关键词优先。来源设置中的关键词仍然生效。'),
+        check('collapse', '在全部更新中折叠相似报道', data.collapse),
+        check(
+          'calendar',
+          '使用原有自然日精选（北京时间当日最多 12 条，无匹配时回看历史）',
+          data.calendar,
+        ),
+      ),
+      end('保存偏好'),
+      (f) => {
+        data.interests = f.interests;
+        data.collapse = !!f.collapse;
+        data.calendar = !!f.calendar;
+        say('阅读偏好已保存');
+      },
+    );
+  function groupPanel(id) {
+    const entries = id ? currentGroups.get(id) : [...currentGroups.values()];
+    if (!entries?.length) return;
+    pop(
+      id ? '相似报道' : '相似内容分组',
+      stack(
+        tip('标题相同或事件相近的文章放在一起，打开和标为已读只影响所选文章。'),
+        ...entries.map((x) => {
+          const t = id ? x : x[0];
+          return act(
+            (id ? 'read:' : 'group:') + t.id,
+            `<span>${E(t.title)}<span class="small">${id ? srcTitle(t) + ' · ' + E(t.time) + (has('read', t.id) ? ' · 已读' : ' · 未读') : x.length + ' 篇 · 展开对照'}</span></span>`,
+            'Layers3',
+            'ix-related',
+          );
+        }),
+      ),
+      act('dismiss', '返回', '', 'btn'),
+      null,
+      true,
+    );
+  }
+  function bundle(name) {
+    const people = name === 'people',
+      ids = people ? ['fb', 'pod'] : ['ieee', 'nvidia', 'arxivRo'];
+    const missing = ids.filter((k) => !conf(k));
+    const open = () =>
+      nav(
+        people
+          ? { section: 'people', sort: 'time', layout: 'list' }
+          : { section: 'all', time: 7, topic: '3', sort: 'time', layout: 'list' },
+      );
+    if (!missing.length) return open();
+    return pop(
+      people ? '人物与播客' : '机器人周读',
+      stack(
+        tip('将下列公开来源加入你的账号。每日更新，仅在专题与全部更新中显示。已有订阅和停用设置不变。'),
+        ...missing.map((k) => `<div class="ix-origin">${mark(k)} ${E(src(k).name)}</div>`),
+      ),
+      end('确认添加'),
+      async () => {
+        const out = await post({ op: 'bundle', name });
+        if (!active()) return;
+        open();
+        allowNext = true;
+        checkLater(150);
+        tell('已加入 ' + out.added + ' 个来源，正在更新。');
+      },
+    );
+  }
+
   const mark = (k, big = false) => {
     const s = src(k);
     if (!s) return '';
@@ -400,13 +670,38 @@ function createReader({ catalog, tags }, icoMap) {
   const when = (t) =>
     !t.published
       ? '时间未知'
-      : t.time.startsWith(day())
-        ? t.time.slice(11)
-        : t.time.slice(5, 10).replace('-', '/');
+      : Date.now() - t.published < 3600000
+        ? Math.max(1, Math.floor((Date.now() - t.published) / 60000)) + ' 分钟前'
+        : Date.now() - t.published < dayMs
+          ? Math.floor((Date.now() - t.published) / 3600000) + ' 小时前'
+          : t.time.slice(5, 10).replace('-', '/');
+
+  function reason(t) {
+    if (t.explore) return '目录试读';
+    if (data.pane === 'draw' || pref().section !== 'picks') return tags[topics(t)[0]];
+    if (!data.calendar && isEarlier(t)) return '关注回顾';
+    if (has('pins', t.id)) return '优先推荐';
+    const k = focusTerm(t);
+    return k
+      ? '关注 · ' + (k === 'evalua' ? '模型评估' : k.slice(0, 16))
+      : data.calendar && age(t) !== 0
+        ? '历史回看'
+        : '近期更新';
+  }
   const chips = (t) =>
     !pref().showTags
       ? ''
-      : `<span class="ix-tag" style="--tone:${tone[topics(t)[0]]}">${E(tags[topics(t)[0]])}</span>`;
+      : `<span class="ix-tag" style="--tone:${data.pane === 'read' && pref().section === 'picks' ? (isEarlier(t) ? '#b77320' : focusTerm(t) ? tone[0] : tone[2]) : tone[topics(t)[0]]}">${E(reason(t))}</span>`;
+  const later = (t) =>
+    mini(
+      'later:' + t.id,
+      has('later', t.id) ? 'CircleCheck' : 'Clock3',
+      has('later', t.id) ? '移出稍后读' : '加入稍后读',
+      has('later', t.id) ? 'ix-clock chosen' : 'ix-clock',
+    );
+  function actions(t) {
+    return `<div class="ix-tools ix-actions">${later(t)}${fav(t)}</div>`;
+  }
   const fav = (t) =>
     mini(
       'save:' + t.id,
@@ -415,9 +710,16 @@ function createReader({ catalog, tags }, icoMap) {
       has('saved', t.id) ? 'marked' : '',
     );
   const channel = (t) =>
-    !pref().showChannels || visiblePaths(t).length <= 1
-      ? ''
-      : act('read:' + t.id, visiblePaths(t).length + ' 个渠道', 'Layers3', 'ix-path');
+    currentGroups.has(t.id)
+      ? act(
+          'group:' + t.id,
+          '另 ' + (currentGroups.get(t.id).length - 1) + ' 篇相似',
+          'Layers3',
+          'ix-path',
+        )
+      : !pref().showChannels || visiblePaths(t).length <= 1
+        ? ''
+        : act('read:' + t.id, visiblePaths(t).length + ' 个渠道', 'Layers3', 'ix-path');
   const dot = (t) => (has('read', t.id) ? '' : '<span class="ix-dot" title="未读"></span>');
   const srcTitle = (t) => E(t.author || lead(t).name);
   const byline = (t) =>
@@ -426,31 +728,36 @@ function createReader({ catalog, tags }, icoMap) {
     `<button class="ix-title ${has('read', t.id) ? 'dim' : ''}" type="button" data-ix="read:${t.id}">${E(t.title)}</button>`;
   const artOf = (t) => t.art || ['vision', 'dev', 'research', 'research', 'data', 'talk'][topics(t)[0]];
   function card(t, i) {
-    return `<article class="ix-card panel"><button type="button" aria-label="阅读 ${E(t.title)}" class="ix-img" data-ix="read:${t.id}">${cover(['vision', 'dev', 'data'][i] || artOf(t))}</button>
- <div class="ix-cardbody"><div class="ix-flex">${byline(t)}${fav(t)}</div>${title(t)}
-  <div class="ix-details">${chips(t)}${channel(t)}<span class="grow"></span>${dot(t)}</div></div></article>`;
+    return `<article class="ix-card panel"><button type="button" aria-label="阅读 ${E(t.title)}" class="ix-img" data-ix="read:${t.id}">${picture(t)}</button>
+ <div class="ix-cardbody"><div class="ix-flex">${byline(t)}${dot(t)}</div>${title(t)}
+  <div class="ix-details">${chips(t)}${channel(t)}<span class="grow"></span>${actions(t)}</div></div></article>`;
   }
   function line(t) {
     return `<article class="ix-item">${mark(lead(t).id, true)}
  <div class="ix-lines"><div class="ix-name">${dot(t)}${title(t)}</div>
  <div class="ix-details"><span>${srcTitle(t)}</span><span>·</span><span>${when(t)}</span>${channel(t)}${S().req[t.id] ? '<span class="ix-too">已转需求</span>' : ''}${S().notes[t.id] ? g('SquarePen', 14) : ''}</div></div>
- <div class="ix-class">${chips(t)}</div>${fav(t)}</article>`;
+ <div class="ix-class">${chips(t)}</div>${actions(t)}</article>`;
   }
 
   function bar() {
     if (!ready || owner !== actor) return '';
     const v = pref(),
       u = S();
+    const counts = tags.map(() => 0);
+    for (const t of u.blocks)
+      if (eligibleForFeed(t) && visiblePaths(t).length) for (const n of topics(t)) counts[n]++;
     return `<div class="ix-rail"><div class="cap apart">我的视图 ${mini('blankview', 'Plus', '新建视图')}</div>
  ${u.custom.map((c) => act('view:' + c.id, `<span class="clip">${E(c.name)}</span>`, 'LayoutList', 'nav shortcut ' + (v.view === c.id && u.pane === 'read' ? 'on' : ''))).join('')}
  ${tags
    .slice(0, 5)
    .map(
      (n, i) =>
-       `<button class="nav shortcut ${v.topic === String(i) && !v.view && u.pane === 'read' ? 'on' : ''}" data-ix="topic:${i}"><span style="color:${tone[i]}">${g(topicIcon[i], 16)}</span>${n}</button>`,
+       `<button class="nav shortcut ${v.topic === String(i) && !v.view && u.pane === 'read' ? 'on' : ''}" data-ix="topic:${i}"><span style="color:${tone[i]}">${g(topicIcon[i], 16)}</span>${n}<span class="grow"></span><small>${counts[i]}</small></button>`,
    )
    .join('')}
- </div>`;
+ ${act('devRead', '开发速读', 'CodeXml', 'nav shortcut')}
+ ${act('bundle:robot', '机器人周读', 'RadioTower', 'nav shortcut')}
+ ${act('random', '随机读', 'Shuffle', 'nav shortcut ' + (u.pane === 'draw' ? 'on' : ''))}</div>`;
   }
   const sourceHead = () =>
     `${act('manage', '来源管理', 'Settings2', 'btn ix-manage')}${act('add', '添加来源', 'Plus', 'btn primary')}`;
@@ -480,6 +787,7 @@ function createReader({ catalog, tags }, icoMap) {
   function view() {
     picN = 0;
     renderDay = day();
+    dayClock = Date.now();
     if (!owner) owner = actor;
     if (!ready) {
       if (!reading && !problem) queueMicrotask(() => load(true));
@@ -489,16 +797,24 @@ function createReader({ catalog, tags }, icoMap) {
 
     const u = S(),
       v = pref(),
-      rs = filtered(),
       meta = u.custom.find((c) => c.id === v.view);
     if (u.pane === 'manage') return `<div class="ix">${notice()}${managePage()}</div>`;
+    if (u.pane === 'draw') return drawPage();
+    const allRows = filtered();
+    const grouped =
+      v.section === 'all' && u.collapse
+        ? policy.groupStories(allRows)
+        : { kept: allRows, groups: new Map() };
+    const rs = grouped.kept;
+    currentGroups = grouped.groups;
     const titleText = meta?.name || (v.topic !== '' ? tags[v.topic] : '信息中心');
     const filters = chipsActive(v);
     const nav = sections
       .map(([k, n]) =>
         act(
           'section:' + k,
-          n + (k === 'saved' && u.saved.length ? ' <small>' + u.saved.length + '</small>' : ''),
+          n +
+            (['saved', 'later'].includes(k) && u[k].length ? ' <small>' + u[k].length + '</small>' : ''),
           '',
           'ix-tab ' + (v.section === k ? 'here' : ''),
         ),
@@ -508,14 +824,16 @@ function createReader({ catalog, tags }, icoMap) {
       .map(([k, i, n]) => mini('layout:' + k, i, n, v.layout === k ? 'chosen' : ''))
       .join('');
     let groups = '';
+    const columnIds = new Set();
     if (v.layout === 'cols' && rs.length) {
       const listOf = u.cols.filter((n) => rs.some((t) => topics(t).includes(n)));
       const sectionsByTopic = listOf.map((n, i) => {
         const list = rs.filter((t) => topics(t).includes(n));
+        for (const t of list.slice(0, u.qty)) columnIds.add(t.id);
         return `<section class="panel ix-col"><div class="ix-flex"><b style="--tone:${tone[n]}">${g(topicIcon[n])}${tags[n]}<small>${list.length}</small></b>${listOf.length > 1 ? mini('front:' + n, i ? 'ArrowLeft' : 'ArrowRight', i ? '将' + tags[n] + '前移' : '将' + tags[n] + '后移') : ''}</div>
     ${list
       .slice(0, u.qty)
-      .map((t) => `<article>${title(t)}<div class="ix-flex">${byline(t)}${fav(t)}</div></article>`)
+      .map((t) => `<article>${title(t)}<div class="ix-flex">${byline(t)}${actions(t)}</div></article>`)
       .join(
         '',
       )}${list.length > u.qty ? act('load', '继续阅读', 'ChevronDown', 'ix-load') : ''}</section>`;
@@ -534,36 +852,110 @@ function createReader({ catalog, tags }, icoMap) {
           .join('') +
         '</div>';
     }
+
     const readIds = new Set(u.read);
-    const first = v.layout === 'digest' ? rs.slice(0, v.count || 3) : [],
-      rest = rs.slice(first.length, u.qty),
-      short = v.section === 'picks',
-      nUnread = rs.filter((t) => !readIds.has(t.id)).length;
+    const short = v.section === 'picks';
+    const group = v.section === 'all' && u.collapse;
+    const shown = rs.slice(0, u.qty);
+    const nUnread = allRows.filter((t) => !readIds.has(t.id)).length;
+    const rolling = short && !data.calendar;
+    const latest = rolling ? shown.filter((t) => !isEarlier(t)) : shown;
+    const backlog = rolling ? shown.filter(isEarlier) : [];
+    const first = v.layout === 'digest' ? latest.slice(0, v.count || 3) : [],
+      rest = latest.slice(first.length);
+    pageRows = v.layout === 'cols' ? rs.filter((t) => columnIds.has(t.id)) : shown;
+    const pos = u.positions[positionKey()];
+    const groupBtn =
+      group && currentGroups.size
+        ? act('group', currentGroups.size + ' 组相似报道', 'Layers3', 'ix-back')
+        : '';
+    const footer = `<div class="ix-continue"><span>${!nUnread && rs.length ? '这一页读完了' : v.unread && !rs.length ? '未读已清空，换一批看看' : short ? '想再看点别的？' : '探索其他内容'}</span>${randomButton('随机再来一批', 'btn primary')}${act('fetchRandom', '拉取新内容', 'Radio', 'ix-back')}${act('reviewDraw', '随机回顾', 'History', 'ix-back')}</div>`;
+    const stream = (name, list, tools = '') =>
+      !list.length
+        ? ''
+        : `<section class="ix-stream panel">${name ? `<div class="ix-listhead"><h2>${name}</h2><span>${list.length}</span><div class="grow"></div>${tools}</div>` : ''}${list.map(line).join('')}</section>`;
+    const markPage = pageRows.some((t) => !readIds.has(t.id))
+      ? act('pageRead', '本页已读', 'CheckCheck', 'ix-back')
+      : '';
+    const emptyTitle =
+      v.section === 'later'
+        ? '还没有稍后读内容'
+        : v.section === 'saved' && !u.saved.length
+          ? '还没有收藏'
+          : pending()
+            ? '正在更新来源'
+            : v.section === 'people'
+              ? '还没有匹配的人物动态'
+              : v.unread
+                ? '没有匹配的未读内容'
+                : short
+                  ? '暂时没有匹配的精选'
+                  : '没有符合条件的内容';
+    const emptyText =
+      v.section === 'later'
+        ? '点击文章旁的时钟即可加入稍后读。'
+        : v.section === 'saved'
+          ? '点击文章旁的书签即可收藏。'
+          : pending()
+            ? '完成后会自动显示。'
+            : v.section === 'people'
+              ? '可选择公开的人物动态和播客订阅。'
+              : '可检查订阅更新，或随机读一批其他内容。';
+    const emptyActions =
+      v.section === 'people'
+        ? act('bundle:people', '人物与播客来源', 'Podcast', 'btn primary')
+        : !subs().length
+          ? act('add', '添加来源', 'Plus', 'btn')
+          : act('all', '查看全部更新', 'ArrowRight', 'btn') +
+            act('sync', '检查更新', 'RefreshCw', 'btn');
     return `<div class="ix">${notice()}${head(titleText, sourceHead())}
- <div class="ix-menu"><nav class="ix-tabs">${nav}</nav><div class="ix-tools">
- ${mini('query', 'Search', '搜索信息')}${act('filter', '筛选' + (filters.length ? ' ' + filters.length : ''), 'SlidersHorizontal', 'quiet ix-filter')}
- <div class="ix-rule"></div><div class="ix-layout">${layoutMenu}</div></div></div>
- ${meta || filters.length ? `<div class="ix-tags">${act('home', '全部视图', 'ArrowLeft', 'ix-back')}${filters.map(([n, k]) => act('clear:' + k, E(n) + g('X', 13), '', 'ix-pill')).join('')}<span class="grow"></span>${act('viewadd', meta ? '编辑视图' : '保存视图', meta ? 'Pencil' : 'Plus', 'ix-link')}</div>` : ''}
- ${
-   v.section === 'people'
-     ? `<div class="ix-tags">${act('authors', '管理关注', 'Settings2', 'ix-link')}${followed()
-         .slice(0, 10)
-         .map((n, i) => act('author:' + i, E(n), '', 'ix-pill ' + (v.who === n ? 'here' : '')))
-         .join('')}</div>`
-     : ''
- }
- <div class="ix-toolbar"><div class="ix-details"><b>${short && v.layout !== 'cols' ? (pickSet().todayOnly ? day().slice(5).replace('-', ' 月 ') + ' 日　·　' : '最近更新　·　') : v.layout === 'cols' ? '去重后 ' : '共 '}${rs.length} 条</b><span>${nUnread} 条未读</span></div>
- <div class="ix-tools">${act('unread', '仅未读', '', 'ix-switch ' + (v.unread ? 'yes' : ''))}<div class="ix-rule"></div>
- ${act('sort', v.sort === 'rank' ? '推荐顺序' : '最新优先', 'ArrowDownWideNarrow', 'ix-sort')}
- ${mini('more', 'Ellipsis', '更多阅读操作')}</div></div>
- ${
-   !rs.length
-     ? `<div class="ix-empty panel">${g('Inbox', 30)}<h2>${v.section === 'saved' && !u.saved.length ? '还没有收藏' : pending() ? '正在更新来源' : v.section === 'people' ? '还没有匹配的人物动态' : '没有符合条件的内容'}</h2><p>${v.section === 'saved' && !u.saved.length ? '点击文章旁的书签即可收藏。' : pending() ? '完成后会自动显示。' : v.section === 'people' ? '从来源目录添加人物动态或播客，按人或节目关注。' : '试试清除筛选或查看全部更新。'}</p>${v.section === 'people' || !subs().length ? act('add', '添加来源', 'Plus', 'btn') : act('all', '查看全部更新', 'ArrowRight', 'btn')}</div>`
-     : groups ||
-       `${first.length ? `<div class="ix-cards">${first.map(card).join('')}</div>` : ''}${rest.length ? `<section class="ix-stream panel">${first.length ? `<div class="ix-listhead"><h2>${short ? '更多精选' : '更多更新'}</h2><span>${rs.length - first.length}</span><div class="grow"></div>${nUnread ? act('readall', '全部已读', 'CheckCheck', 'ix-back') : ''}</div>` : ''}${rest.map(line).join('')}${rs.length > u.qty ? act('load', '再看 ' + Math.min(rs.length - u.qty, 30) + ' 条', 'ChevronDown', 'ix-load') : ''}</section>` : ''}`
- }
- <div class="ix-end">${pending() ? '正在更新来源…' : subs().length + ' 个来源 · 北京时间'} ${act('about', '数据说明', '', 'ix-link')}</div></div>`;
+    <div class="ix-menu"><nav class="ix-tabs">${nav}</nav><div class="ix-tools">
+    ${randomButton()}${mini('query', 'Search', '搜索信息')}${act('filter', '筛选' + (filters.length ? ' ' + filters.length : ''), 'SlidersHorizontal', 'quiet ix-filter')}
+    <div class="ix-rule"></div><div class="ix-layout">${layoutMenu}</div></div></div>
+    ${meta || filters.length ? `<div class="ix-tags">${act('home', '全部视图', 'ArrowLeft', 'ix-back')}${filters.map(([n, k]) => act('clear:' + k, E(n) + g('X', 13), '', 'ix-pill')).join('')}<span class="grow"></span>${act('viewadd', meta ? '编辑视图' : '保存视图', meta ? 'Pencil' : 'Plus', 'ix-link')}</div>` : ''}
+    ${
+      v.section === 'people'
+        ? `<div class="ix-tags">${act('authors', '管理关注', 'Settings2', 'ix-link')}${followed()
+            .slice(0, 10)
+            .map((n, i) => act('author:' + i, E(n), '', 'ix-pill ' + (v.who === n ? 'here' : '')))
+            .join('')}</div>`
+        : ''
+    }
+    ${held.size ? `<div class="ix-fresh">${act('reveal', '有 ' + held.size + ' 条新内容，点击显示', 'ArrowUp', 'ix-link')}</div>` : ''}
+    <div class="ix-toolbar"><div class="ix-details">${short ? act('rules', (data.calendar ? '自然日精选' : '近 24 小时 + 关注回顾') + g('ChevronDown', 12), '', 'ix-back') : ''}
+    <b>${group && rs.length !== allRows.length ? allRows.length + ' 条 · ' + rs.length + ' 组' : rs.length + ' 条'}</b><span>${nUnread} 条未读</span></div>
+    <div class="ix-tools">${act('unread', '仅未读', '', 'ix-switch ' + (v.unread ? 'yes' : ''))}<div class="ix-rule"></div>
+    ${act('sort', v.sort === 'rank' ? (v.section === 'later' ? '加入顺序' : '推荐顺序') : '最新优先', 'ArrowDownWideNarrow', 'ix-sort')}
+    ${mini('more', 'Ellipsis', '更多阅读操作')}</div></div>
+    ${v.section === 'all' && (groupBtn || !u.collapse) ? `<div class="ix-flex ix-groups">${groupBtn}${act('collapse', group ? '展开全部' : '折叠相似报道', 'Layers3', 'ix-back')}</div>` : ''}
+    ${pos && rs.findIndex((t) => t.id === pos) >= u.qty ? act('resume', '回到上次阅读位置', 'History', 'ix-back ix-resume') : ''}
+    ${
+      !rs.length
+        ? `<div class="ix-empty panel">${g('Inbox', 30)}<h2>${emptyTitle}</h2><p>${emptyText}</p><div class="ix-empties">${emptyActions}</div></div>`
+        : groups ||
+          (first.length ? `<div class="ix-cards">${first.map(card).join('')}</div>` : '') +
+            stream(
+              short
+                ? rolling
+                  ? '近 24 小时'
+                  : age(shown[0]) === 0
+                    ? '今日更新'
+                    : '历史回看'
+                : first.length
+                  ? '更多更新'
+                  : '',
+              rest,
+              markPage,
+            ) +
+            stream('关注回顾', backlog, '<small>近 7 天</small>') +
+            (rs.length > u.qty
+              ? act('load', '再看 ' + Math.min(rs.length - u.qty, 30) + ' 条', 'ChevronDown', 'ix-load')
+              : '')
+    }
+    ${footer}
+    <div class="ix-end">${pending() ? '正在更新来源…' : subs().length + ' 个来源 · 北京时间'} ${act('about', '数据说明', '', 'ix-link')}</div></div>`;
   }
+
   const field = (name, label, value = '', attr = '') =>
     `<label>${label}<input type="text" name="${name}" value="${E(value)}" ${attr}></label>`;
   const choose = (name, label, arr, val) =>
@@ -595,6 +987,10 @@ function createReader({ catalog, tags }, icoMap) {
     render();
   };
   const nav = (o = {}) => {
+    leaveDraw();
+    if (o.section && o.layout === undefined)
+      o.layout = data.layouts[o.section] || (o.section === 'picks' ? 'digest' : 'list');
+
     const { layout, count, showTags, showChannels } = pref();
     Object.assign(S(), {
       pane: 'read',
@@ -707,6 +1103,7 @@ function createReader({ catalog, tags }, icoMap) {
     const u = S(),
       id = t.id,
       p = visiblePaths(t);
+    if (u.pane === 'read' && pageRows.some((item) => item.id === id)) u.positions[positionKey()] = id;
     if (!has('read', id)) {
       u.read.push(id);
       u.unreadIds = u.unreadIds.filter((x) => x !== id);
@@ -721,18 +1118,26 @@ function createReader({ catalog, tags }, icoMap) {
     pop(
       '内容详情',
       stack(
-        `<div class="ix-flex">${byline(t)}${fav(t)}</div>`,
+        `<div class="ix-flex">${byline(t)}${actions(t)}</div>`,
         `<h2 class="title">${E(t.title)}</h2>`,
         t.orig !== t.title ? `<p class="note">${E(t.orig)}</p>` : '',
         `<div class="ix-details">${topics(t)
           .map((i) => act('topic:' + i, tags[i], '', 'ix-pill'))
           .join('')}<span>${E(t.time)} · 北京时间</span></div>`,
-        `<div class="ix-art">${cover(artOf(t))}</div>`,
+        `<div class="ix-art">${picture(t)}</div>`,
+        t.explore
+          ? tip(
+              '随机试读 · 未自动订阅。可用稍后读或收藏长期保留。' +
+                (!conf(lead(t).id) ? act('edit:' + lead(t).id, '查看来源', 'Rss', 'ix-link') : ''),
+            )
+          : pref().section === 'picks'
+            ? tip(E(reason(t)) + (t.paths.length > 1 ? ' · 多个渠道仅计一条。' : ''))
+            : '',
         t.desc ? `<p class="ix-text">${E(t.desc)}</p>` : '',
         `<div class="ix-flex"><h3>来源与收录</h3><span class="small">${p.length > 1 ? '按原文链接合并，只计一条' : t.kind === '播客' ? '按节目和单集 GUID 区分' : E(t.kind)}</span></div><div class="panel">${sources}</div>`,
         t.guid ? `<span class="small">原始标识　${E(t.guid)}</span>` : '',
         `<label>私人笔记<textarea id="ix-note" maxlength="4000" rows="3" placeholder="记下值得跟进的想法…">${E(u.notes[id] || '')}</textarea></label>`,
-        `<div class="ix-flex">${act('unreadOne:' + id, '标为未读', 'Mail', 'ix-back')}${act('pin:' + id, has('pins', id) ? '取消优先' : '优先推荐', 'Star', 'ix-back')}${act('less:' + id, has('less', id) ? '恢复精选资格' : '从精选隐藏', 'EyeOff', 'ix-back')}</div>`,
+        `<div class="ix-flex">${act('unreadOne:' + id, '标为未读', 'Mail', 'ix-back')}${t.explore ? '' : act('pin:' + id, has('pins', id) ? '取消优先' : '优先推荐', 'Star', 'ix-back')}${t.explore ? '' : act('less:' + id, has('less', id) ? '恢复精选资格' : '从精选隐藏', 'EyeOff', 'ix-back')}</div>`,
       ),
       link(url(t), t.kind === '播客' ? '节目主页' : '打开原文', 'btn') +
         act('convert:' + id, u.req[id] ? '查看需求' : '转为需求', 'Inbox', 'btn primary'),
@@ -815,7 +1220,10 @@ function createReader({ catalog, tags }, icoMap) {
                 ? '仅专题'
                 : '已订阅';
   }
-  const forSrc = (k) => S().blocks.filter((t) => t.paths.some(([id]) => id === k));
+  const forSrc = (k) =>
+    S().blocks.filter(
+      (t) => !t.explore && t.published <= Date.now() && t.paths.some(([id]) => id === k),
+    );
   function managePage() {
     const u = S(),
       ls = subs(),
@@ -845,7 +1253,7 @@ function createReader({ catalog, tags }, icoMap) {
          const k = s.id,
            a = conf(k),
            n = state(s);
-         return `<div class="ix-srow">${mark(k, true)}<button class="ix-sname" data-ix="edit:${k}"><b>${E(s.name)}</b><span>${s.type} · ${tags[a.topic]} · ${a.gone ? 0 : forSrc(k).length} 条</span></button>
+         return `<div class="ix-srow">${mark(k, true)}<button class="ix-sname" data-ix="edit:${k}"><b>${E(s.name)}</b><span>${s.type} · ${tags[a.topic]} · ${a.gone ? '已清除' : forSrc(k).length + ' 条 · 24h 内 ' + forSrc(k).filter((t) => !isEarlier(t)).length + ' · 独有 ' + forSrc(k).filter((t) => visiblePaths(t).length === 1).length}</span></button>
     <span class="ix-rate">${a.error ? '保留上次结果' : a.stopped ? '已停止更新' : a.wait ? '暂不抓取' : a.paused ? '暂停更新' : s.type === 'XML' ? '单次导入' : a.freq}</span><span class="ix-badge ${a.error || a.wait ? 'warn' : a.paused ? 'off' : ''}">${n}</span>
     <div class="ix-tools">${mini('show:' + k, 'List', '阅读 ' + s.name)}${mini('tog:' + k, a.paused ? 'Play' : 'Pause', (a.paused ? '恢复 ' : '暂停 ') + s.name)}${mini('edit:' + k, 'Settings2', '设置 ' + s.name)}</div></div>`;
        })
@@ -950,6 +1358,12 @@ function createReader({ catalog, tags }, icoMap) {
                 stamp(a.checked) +
                 '　最近成功 ' +
                 (stamp(a.success) || '暂无') +
+                (a.lastNew ? '<br>最近收录新内容 ' + stamp(a.lastNew) : '') +
+                '<br>当前收录中，近 7 天发布 ' +
+                forSrc(k).filter((t) => t.published > Date.now() - 7 * dayMs).length +
+                ' 条，近 30 天发布 ' +
+                forSrc(k).filter((t) => t.published > Date.now() - 30 * dayMs).length +
+                ' 条' +
                 (!a.paused && a.next ? '<br>下次更新 ' + stamp(a.next) : ''),
             )
           : '',
@@ -1018,6 +1432,7 @@ function createReader({ catalog, tags }, icoMap) {
         };
         u.sq = '';
         u.mgr = '全部';
+        leaveDraw();
         u.pane = 'manage';
         say(a ? '设置已保存' : wait ? '已加入待接入列表' : '已加入订阅');
       },
@@ -1156,7 +1571,17 @@ function createReader({ catalog, tags }, icoMap) {
           .join('') +
         '</body></opml>'
       : JSON.stringify(
-          { ...u, blocks: u.blocks.filter((t) => visiblePaths(t).length || has('saved', t.id)) },
+          {
+            ...u,
+            blocks: u.blocks.filter(
+              (t) =>
+                visiblePaths(t).length ||
+                has('saved', t.id) ||
+                has('later', t.id) ||
+                u.notes[t.id] ||
+                u.req[t.id],
+            ),
+          },
           null,
           2,
         );
@@ -1172,7 +1597,9 @@ function createReader({ catalog, tags }, icoMap) {
       '信息中心说明',
       stack(
         '<p>订阅、阅读记录、收藏和笔记只在当前账号内同步。转成需求后，可以在个人需求池继续跟进。</p>',
-        '<p>今日精选按北京时间更新，每天最多 12 条，每个来源最多 3 条。优先展示你标注的内容、命中来源关键词和被多个渠道收录的文章。今天没有更新时展示最近内容。</p>',
+        '<p>近 24 小时最多 6 条，近 7 天关注回顾最多 2 条。点击精选规则可编辑关注词。全部更新中的相似报道可以展开，阅读状态独立。</p>',
+        '<p>随机读每批最多 6 条，先抽订阅未读。未读不足时可从公开目录拉取。探索不会自动订阅，试读历史最多暂存 240 条，稍后读、收藏、笔记及已转需求的文章另行保留。</p>',
+        '<p>按 J / K 选择文章，Enter 打开，S 收藏，L 加入稍后读，/ 搜索。</p>',
         '<p>首次收录超过 24 小时的文章默认已读。普通历史保留近 90 天每源最多 160 条，低频来源保留最近 5 条。收藏和笔记单独保留。</p>',
         '<p>标题和摘要来自公开来源，封面为示意图。目录之外的地址需要核验后才能自动抓取。</p>',
       ),
@@ -1187,6 +1614,87 @@ function createReader({ catalog, tags }, icoMap) {
       s = src(id),
       c = conf(id);
     switch (a) {
+      case 'random':
+        return randomBatch('auto');
+      case 'nextDraw':
+        return randomBatch('auto');
+      case 'drawLocal':
+        return randomBatch('local');
+      case 'trials':
+        return trialHistory();
+      case 'trial':
+        return details(t);
+      case 'devRead':
+        return nav({ section: 'all', time: 1, topic: '1', sort: 'time', layout: 'list' });
+      case 'reviewDraw':
+        return randomBatch('review');
+      case 'fetchRandom':
+        return discover();
+      case 'rules':
+        return rulePanel();
+      case 'group':
+        return groupPanel(id);
+      case 'collapse':
+        u.collapse = !u.collapse;
+        break;
+      case 'bundle':
+        return bundle(id);
+      case 'return':
+        leaveDraw();
+        update();
+        return window.scrollTo(0, 0);
+      case 'reveal':
+        held.clear();
+        window.scrollTo(0, 0);
+        break;
+      case 'later': {
+        if (!has('later', id) && u.later.length >= 1500) return tell('稍后读已达 1500 条，请先整理。');
+        flip('later', id);
+        if (dialog.open) {
+          const top = dialog.scrollTop;
+          details(t);
+          dialog.scrollTop = top;
+          render();
+          return;
+        }
+        tell(has('later', id) ? '已加入稍后读' : '已移出稍后读');
+        break;
+      }
+      case 'pageRead': {
+        const batch = pageRows.filter((t) => !has('read', t.id)).map((t) => t.id);
+        if (!batch.length) {
+          dialog.close();
+          return tell('本页已读完，试试随机读。');
+        }
+        return pop(
+          '本页已读',
+          tip('将已展示的 ' + batch.length + ' 条未读内容标为已读。折叠和未展开的文章不受影响。'),
+          end('确认已读'),
+          () => {
+            const ids = new Set(batch);
+            u.read = [...new Set([...u.read, ...batch])];
+            u.unreadIds = u.unreadIds.filter((k) => !ids.has(k));
+            say('已标为已读');
+          },
+        );
+      }
+      case 'resume': {
+        const id = u.positions[positionKey()];
+        const all = filtered(),
+          idx = all.findIndex((t) => t.id === id);
+        if (idx < 0) {
+          dialog.close();
+          return tell('本视图暂无可恢复的阅读位置。');
+        }
+        if (!pageRows.some((t) => t.id === id) && currentGroups.size) u.collapse = false;
+        u.qty = Math.max(u.qty, idx + 1);
+        update();
+        const target = main.querySelector('.ix-title[data-ix="read:' + id + '"]');
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: 'center' });
+        return;
+      }
+
       case 'dismiss':
         return dialog.close();
       case 'reload':
@@ -1206,8 +1714,7 @@ function createReader({ catalog, tags }, icoMap) {
       case 'section':
         return nav({
           section: id,
-          sort: id === 'picks' ? 'rank' : 'time',
-          layout: id === 'picks' ? 'digest' : 'list',
+          sort: id === 'picks' || id === 'later' ? 'rank' : 'time',
         });
       case 'reset':
       case 'all':
@@ -1216,6 +1723,7 @@ function createReader({ catalog, tags }, icoMap) {
         return nav(defaultView());
       case 'layout':
         v.layout = id;
+        u.layouts[v.section] = id;
         break;
       case 'sort':
         v.sort = v.sort === 'rank' ? 'time' : 'rank';
@@ -1306,6 +1814,7 @@ function createReader({ catalog, tags }, icoMap) {
                   [
                     ['all', '全部更新'],
                     ['saved', '已收藏'],
+                    ['later', '稍后读'],
                     ['picks', '今日精选'],
                     ['people', '人物与播客'],
                   ],
@@ -1328,7 +1837,9 @@ function createReader({ catalog, tags }, icoMap) {
         if (!has('saved', id) && u.saved.length >= 1500) return tell('最多收藏 1500 条。');
         flip('saved', id);
         if (dialog.open) {
+          const top = dialog.scrollTop;
           details(t);
+          dialog.scrollTop = top;
           render();
           return;
         }
@@ -1368,6 +1879,7 @@ function createReader({ catalog, tags }, icoMap) {
           ),
           end('应用布局'),
           (f) => {
+            u.layouts[v.section] = f.layout;
             Object.assign(v, {
               layout: f.layout,
               count: +f.count,
@@ -1381,6 +1893,12 @@ function createReader({ catalog, tags }, icoMap) {
         return pop(
           '阅读选项',
           stack(
+            more('rules', '精选与关注', 'Settings2'),
+            more('random', '随机读', 'Shuffle'),
+            more('fetchRandom', '拉取新内容', 'Radio'),
+            u.blocks.some((t) => t.explore) ? more('trials', '试读记录', 'Clock3') : '',
+            more('resume', '回到上次阅读位置', 'History'),
+            more('pageRead', '本页已读', 'CheckCheck'),
             more('customize', '自定义布局', 'LayoutGrid'),
             more('viewadd', v.view ? '编辑视图' : '保存为视图', 'LayoutList'),
             more('readall', '将当前结果标为已读', 'CheckCheck'),
@@ -1404,6 +1922,7 @@ function createReader({ catalog, tags }, icoMap) {
         );
       }
       case 'manage':
+        leaveDraw();
         u.pane = 'manage';
         u.sq = '';
         u.mgr = '全部';
@@ -1480,6 +1999,48 @@ function createReader({ catalog, tags }, icoMap) {
     }
     update();
   }
+
+  document.addEventListener('keydown', (ev) => {
+    if (
+      !active() ||
+      !ready ||
+      dialog.open ||
+      pendingSave ||
+      loading ||
+      storageError ||
+      window.teamKit.hasModal() ||
+      ev.defaultPrevented ||
+      ev.ctrlKey ||
+      ev.altKey ||
+      ev.metaKey ||
+      ev.isComposing ||
+      ev.target.isContentEditable ||
+      ev.target.closest('input,textarea,select')
+    )
+      return;
+    const key = ev.key.toLowerCase();
+    if (key === '/') {
+      ev.preventDefault();
+      return onAction(data.pane === 'manage' ? 'smatch' : 'query');
+    }
+    const list = [...main.querySelectorAll('.ix-title[data-ix]')];
+    if (!list.length) return;
+    const i = list.indexOf(document.activeElement);
+    if (key === 'j' || key === 'k') {
+      ev.preventDefault();
+      const j = Math.min(list.length - 1, Math.max(0, i + (key === 'j' ? 1 : -1)));
+      list[j].focus({ preventScroll: true });
+      list[j].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    } else if (!ev.repeat && i >= 0 && (key === 's' || key === 'l')) {
+      ev.preventDefault();
+      const id = list[i].dataset.ix.split(':')[1];
+      onAction((key === 's' ? 'save:' : 'later:') + id);
+      saveSoon();
+      const updated = [...main.querySelectorAll('.ix-title[data-ix]')];
+      updated[Math.min(i, updated.length - 1)]?.focus({ preventScroll: true });
+    }
+  });
+
   document.addEventListener('click', async (ev) => {
     const b = ev.target.closest('[data-ix]');
     if (!b || !active() || pendingSave || loading) return;

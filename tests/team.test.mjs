@@ -362,6 +362,90 @@ test('Worker enforces per-account private routing, revocation and a single owner
     { seq: kept.seq, same: true },
   );
 
+  // Seed the private, time-limited directory cache in the harness only.
+  // No third-party network or personal credentials are used by this test.
+  const dbReader = await server
+    .getWorker()
+    .getDurableObjectStorage('OrbitReader', { name: 'reader-v1:' + lin });
+  const stamp = Date.now();
+  const limits = { fetches: Array(30).fill(stamp), times: {} };
+  await dbReader.exec(
+    'INSERT OR REPLACE INTO reader VALUES(?,?)',
+    'discover-limit',
+    JSON.stringify(limits),
+  );
+  const cache = Array.from({ length: 14 }, (_, i) => ({
+    feed: 'bair',
+    at: stamp,
+    item: {
+      id: 'i' + (i + 1).toString(16).padStart(32, '0'),
+      title: 'Reading ' + i,
+      orig: 'Reading ' + i,
+      paths: [['bair', 'https://example.com/read/' + i]],
+      topics: [2],
+      published: stamp + i - 11,
+      time: date,
+      kind: '文章',
+      explore: true,
+      historical: false,
+    },
+  }));
+  cache[12].item.published = stamp + 86400000;
+  cache[13].item.title = 'Article';
+  await dbReader.exec(
+    'INSERT OR REPLACE INTO articles VALUES(?,?,?)',
+    '@pool',
+    0,
+    new TextEncoder().encode(JSON.stringify(cache)).buffer,
+  );
+  const draw = async () => (await reader(collab, lin, { op: 'discover' })).json();
+  const one = await draw(),
+    two = await draw(),
+    three = await draw();
+  assert.equal(one.live, false);
+  assert.equal(one.items.length, 6);
+  assert.equal(two.items.length, 6);
+  assert.equal(three.items.length, 0);
+  const drawn = [...one.items, ...two.items];
+  assert.equal(new Set(drawn.map((x) => x.id)).size, 12);
+  assert.ok(drawn.every((x) => x.explore && x.published <= Date.now() && x.title !== 'Article'));
+  assert.equal((await reader(collab, OWNER, { op: 'discover' })).status, 401);
+  const trial = one.items[0].id;
+  const later = {
+    ...state,
+    later: [trial],
+    interests: 'robot,MCP',
+    collapse: false,
+    layouts: { later: 'list' },
+    positions: { later: trial },
+    prefs: { ...prefs, section: 'later' },
+  };
+  assert.equal(
+    (await reader(collab, lin, { op: 'save', state: later, version: kept.version })).status,
+    200,
+  );
+  const reread = await (await reader(collab, lin)).json();
+  assert.equal(reread.list.length, 2);
+  assert.deepEqual(reread.state.later, [trial]);
+  assert.equal(reread.state.prefs.section, 'later');
+  assert.equal(reread.state.positions.later, trial);
+  assert.equal(reread.state.collapse, false);
+  assert.ok(reread.blocks.some((x) => x.id === trial));
+  assert.equal(
+    (
+      await reader(collab, lin, {
+        op: 'save',
+        version: reread.version,
+        state: { ...later, later: ['bad-id'] },
+      })
+    ).status,
+    422,
+  );
+  const separate = await (await reader(admin, OWNER, setupReader)).json();
+  assert.equal(separate.state, null);
+  assert.deepEqual(separate.blocks, []);
+  assert.equal((await reader(collab, lin, { op: 'bundle', name: 'untrusted' })).status, 422);
+
   assert.equal((await sign()).status, 403);
   assert.equal((await api('team', token)).status, 401);
   assert.equal((await api('team/history?pid=' + id, collab)).status, 403);

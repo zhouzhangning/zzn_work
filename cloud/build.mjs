@@ -36,7 +36,15 @@ readerIcons.Newspaper = renderToStaticMarkup(React.createElement(lucide.Newspape
   '',
 );
 const directory = JSON.parse(read('cloud/reader-catalog.json'));
-const bootstrap = `const readerDirectory=${JSON.stringify(directory)},readerIcons=${JSON.stringify(readerIcons)};\n`;
+const policy = buildSync({
+  entryPoints: ['cloud/reader-policy.mjs'],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  globalName: 'ReaderPolicy',
+  target: 'es2021',
+}).outputFiles[0].text;
+const bootstrap = `${policy}\nconst readerDirectory=${JSON.stringify(directory)},readerIcons=${JSON.stringify(readerIcons)};\n`;
 writeFileSync(out + 'orbit.js', bootstrap + reader + '\n' + read(ui + 'orbit.js'));
 buildSync({
   entryPoints: [ui + 'team.jsx'],
