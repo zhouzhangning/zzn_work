@@ -48,6 +48,11 @@ const icons={"BookOpen":"<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1
 
 const EN=(()=>{try{return localStorage.getItem('orbit.lang')==='en'}catch{return false}})(),L=(zh,en)=>EN?en:zh;
 if (EN) document.documentElement.lang='en';
+const cloud=document.documentElement.dataset.cloud==='true';
+if(cloud){
+ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+ window.addEventListener('storage',e=>{if(e.key==='orbit.logout')location.reload()});
+}
 function localizeExamples(d){
  const m={"已完成 120 条问答评测，引用正确率从 82% 提升到 91%。":"Citation accuracy rose from 82% to 91% across 120 test questions.","客服试用前，验证常见问题的答案与引用是否一致。":"Check answers against the source manuals before the support pilot.","已完成报价规则梳理，整理出 50 份历史订单。":"Reviewed pricing rules and prepared 50 historical orders.","验证产线缺陷识别，重点排查反光场景的漏检。":"Validate defect detection on the line, particularly missed defects under glare.","复核首批缺陷样本，仍缺少强反光场景数据。":"Reviewed the first batch. High-glare examples are still missing.","已标记 6 类高风险条款，完成法务初审。":"Legal reviewed six categories of high-risk clauses.","核对合同金额、主体和日期等关键字段。":"Verify amounts, counterparties and dates in contracts.","用 50 份历史订单回测报价结果。":"Backtest quote accuracy on 50 historical orders.","让工单自动进入正确的负责人队列。":"Route support tickets to the correct queues.","完成 4 类工单的路由规则配置。":"Configured routing for four ticket categories.","请产线补充 30 张强反光样本":"Request 30 high-glare samples from Production","评测报告 v2 · 120 条":"Evaluation v2 · 120 questions","邀请售后组完成首批灰度试用":"Invite Support to run the pilot","与法务确认高风险条款清单":"Confirm high-risk clauses with Legal","确认业务需求与试点范围。":"Agreed on requirements and pilot scope.","在测试环境验证转派流程":"Test handoffs in staging","对照历史订单计算误差":"Measure variance against historical orders","对齐税率和计价单位。":"Aligned tax rates and units.","冻结首轮测试题集。":"Finalized the first test set.","确定质检样本范围。":"Defined the inspection sample set.","确定首批审核规则。":"Defined initial checks.","设备说明书自动翻译":"Machine manual translation","完成下一阶段验证":"Validate the next phase","梳理合同风险项。":"Mapped contract risks.","销售拜访纪要提取":"Sales visit summaries","图纸版本差异比对":"Engineering drawing comparison","采购邮件自动分类":"Procurement inbox triage","完成文档清洗。":"Cleaned source documents.","更新手册索引。":"Updated the manual index.","核对缺陷分类。":"Validated defect categories.","补充金额校验。":"Added amount checks.","梳理售后队列。":"Mapped support queues.","合同智能审核":"Contract Review","智能报价助手":"Pricing Assistant","历史订单回测":"Quote backtest","售后工单分流":"Support Routing","缺陷复核清单":"Defect review list","法务初审纪要":"Legal review notes","工单配置说明":"Routing reference","企业知识库":"Knowledge Copilot","回测样本表":"Backtest samples","灰度试用":"Pilot rollout","视觉质检":"Vision Inspection","样本复核":"Sample review","业务验收":"User acceptance","流程联调":"Integration tests","技术部":"Engineering","销售部":"Sales","工程部":"Operations","采购部":"Procurement"},dic=new Map(Object.entries(m).map(([zh,en])=>EN?[zh,en]:[en,zh]));
  for (const p of [...d.projects,...d.requests]) for(const item of [p,...(p.logs||[])]) for(const k of ['name','source','goal','node','next','t','proof']) if(dic.has(item[k]))item[k]=dic.get(item[k]);
@@ -120,10 +125,10 @@ function frame(){
  ${tab===4?libUI.sidebar():''}
  <div class="cap apart">${L("进行中的项目","Active projects")} ${ico('new','Plus',L('新建项目','New project'))}</div>
  ${ongoing().slice(0,9).map(p=>`<button class="nav shortcut" style="--c:${palette[p.c]}" data-a="detail:${p.id}">${I(glyphs[p.c],16)}<span class="clip">${E(p.name)}</span></button>`).join('')||L('<div class="small" style="padding:0 12px">还没有进行中的项目</div>','<div class="small" style="padding:0 12px">No active projects</div>')}</div>
- <div class="leftbottom">${B("review",L("会议视图","Present"),"Presentation","nav")}${B('data',L('数据与备份','Data & backups'),'Database','nav')}<div class="saved row ${!readable||storageError?'urgent':''}">${I('HardDrive',15)}${!readable||storageError?L('存储不可用','Storage unavailable'):(mine()?tab===4?libUI.storage():backedUp?L('本机数据库','Local database')+' · v'+revision:L('需检查备份','Check backups'):L('演示 · 浏览器','Demo · Browser'))}</div></div>`;
+ <div class="leftbottom">${B("review",L("会议视图","Present"),"Presentation","nav")}${B('data',L('数据与备份','Data & backups'),'Database','nav')}<div class="saved row ${!readable||storageError?'urgent':''}">${I('HardDrive',15)}${!readable||storageError?L('存储不可用','Storage unavailable'):(mine()?tab===4?libUI.storage():backedUp?(cloud?L('云端已同步','Cloud save'):L('本机数据库','Local database'))+' · v'+revision:L('需检查备份','Check backups'):L('演示 · 浏览器','Demo · Browser'))}</div></div>`;
  const dark=document.documentElement.classList.contains('dark');
  $('top').innerHTML=`<div class="row">${ico('menu','PanelLeft',L('展开或收起导航','Toggle sidebar'))}<span class="vline"></span><span class="faint hideM">${L("项目空间","Workspace")}</span><span class="hideM faint">${I('ChevronRight',14)}</span><b>${labels[tab]}</b></div>
- <div class="righttools">${langButton()}${mine()?B('spaces',L('本地空间','Local workspace'),'LockKeyhole','quiet'):B('mine',L('启用我的空间','Use my workspace'),'ArrowUpRight','mode')}
+ <div class="righttools">${langButton()}${mine()?B('spaces',cloud?L('云端空间','Cloud workspace'):L('本地空间','Local workspace'),'LockKeyhole','quiet'):B('mine',L('启用我的空间','Use my workspace'),'ArrowUpRight','mode')}
  <span class="vline"></span>${ico('theme',dark?'Sun':'Moon',dark?L('浅色模式','Light mode'):L('深色模式','Dark mode'))}${B('spaces',mine()?L('我','Me'):L('演','D'),'','avatar',L('切换空间','Switch workspace'))}</div>`;
 }
 function head(title,btns){return `<div class="apart heading"><h1>${title}</h1><div class="righttools">${btns}</div></div>`}
@@ -349,7 +354,13 @@ async function handle(value){
  case 'menu': document.body.classList.toggle(innerWidth<=980?'opened':'closed');return;
  case 'close':dialog.close();return;
  case 'theme':put('theme',document.documentElement.classList.toggle('dark')?'dark':'light');frame();return;
- case 'spaces':return modal(L('切换空间','Switch workspace'),`<div class="stack">${B('mine',I('LockKeyhole')+L('<b class="grow">我的空间</b>','<b class="grow">My workspace</b>')+(mine()?I('Check'):''),'','pick current')}${B('demo',I('Boxes')+L('<b class="grow">演示空间</b>','<b class="grow">Demo workspace</b>')+(!mine()?I('Check'):''),'','pick')}<p class="note">${L('我的空间写入本机数据库。演示空间只在此浏览器保存，不会写入数据库。','My workspace uses the local database. Demo data stays in this browser only.')}</p></div>`);
+ case 'logout':{
+  const response=await fetch('/session',{method:'DELETE'});
+  if(!response.ok)throw Error(L('退出失败，请重试。','Sign out failed. Please retry.'));
+  try{localStorage.setItem('orbit.logout',String(Date.now()))}catch{}
+  location.replace('/');return;
+ }
+ case 'spaces':return modal(L('切换空间','Switch workspace'),`<div class="stack">${B('mine',I('LockKeyhole')+L('<b class="grow">我的空间</b>','<b class="grow">My workspace</b>')+(mine()?I('Check'):''),'','pick current')}${B('demo',I('Boxes')+L('<b class="grow">演示空间</b>','<b class="grow">Demo workspace</b>')+(!mine()?I('Check'):''),'','pick')}<p class="note">${cloud?L('我的空间保存在云端。切换设备后刷新即可读取最新记录。演示数据只在此浏览器保存。','Refresh to see changes made on another device. Demo data stays in this browser.'):L('我的空间写入本机数据库。演示空间只在此浏览器保存，不会写入数据库。','My workspace uses the local database. Demo data stays in this browser only.')}</p>${cloud?B('logout',L('退出登录','Sign out'),'LockKeyhole'):''}</div>`);
  case 'mine':case 'demo':return switchSpace(a);
  case 'data':return settings();
  case 'download':return download();
@@ -439,16 +450,17 @@ function selectProjects(){
 
 let revision=-1, backedUp=true, pendingSave=false, viewSerial=0, loading=true, loadError='';
 const errText=code=>({
+  401:L('登录已过期。请复制未保存的输入，刷新后重新登录。','Session expired. Copy your input and reload to sign in.'),
   409:L('另一窗口已更新数据。复制输入后刷新页面再提交。','A newer revision exists. Copy your input and reload before saving.'),
   413:L('数据超出 16 MB，请仅保存资料路径。','The 16 MB limit was reached. Store file references only.'),
   422:L('数据校验未通过，请检查记录或导入文件。','Invalid workspace data. Check the selected file or record.'),
   404:L('没有找到该备份或接口，请刷新。','Backup or endpoint missing. Reload to refresh.')
-})[code]||L('本地服务未完成请求。请检查日志、磁盘与备份目录。','Check local service logs, disk space and backups.');
+})[code]||(cloud?L('云端请求失败，请检查网络并刷新核对。','Cloud request failed. Check your connection and refresh.'):L('本地服务未完成请求。请检查日志、磁盘与备份目录。','Check local service logs, disk space and backups.'));
 async function api(path,method='GET',body=null,expected=revision){
  const options={method,headers:{'X-Orbit':'personal-v1','X-Revision':String(expected)},cache:'no-store',signal:AbortSignal.timeout(15000)};
  if(body!==null){options.headers['Content-Type']='application/json';options.body=body}
  let res;
- try{res=await fetch('/api/'+path,options)}catch{throw Error(L('无法确认保存状态。请打开启动脚本，保留当前输入，刷新后核对。','Could not reach Orbit. Start the service, keep your input and refresh to verify.'))}
+ try{res=await fetch('/api/'+path,options)}catch{throw Error(cloud?L('无法确认保存状态。请保留当前输入，网络恢复后刷新核对。','Keep your input and refresh after reconnecting to verify the save.'):L('无法确认保存状态。请打开启动脚本，保留当前输入，刷新后核对。','Could not reach Orbit. Start the service, keep your input and refresh to verify.'))}
  if(!res.ok)throw Error(errText(res.status));
  return res.json()
 }
@@ -483,9 +495,9 @@ async function mutate(fn){
 }
 function settings(){
  modal(L('数据与备份','Data & backups'),`<div class="stack">
- <div class="tip"><b>${mine()?L('个人空间 · 本机数据库','Personal · Local database'):L('演示空间 · 本浏览器','Demo · Browser only')}</b>
+ <div class="tip"><b>${mine()?(cloud?L('个人空间 · 云端数据库','Personal · Cloud database'):L('个人空间 · 本机数据库','Personal · Local database')):L('演示空间 · 本浏览器','Demo · Browser only')}</b>
  <p class="note">${db.projects.length} ${L("个项目","projects")} · ${db.requests.length} ${L("个需求","requests")} · ${news().length} ${L("条进展","updates")}${mine()?' · v'+revision:''}</p></div>
- <p class="note">${L('个人数据保存在 Orbit 的 data 文件夹。每次更改后自动备份至 backups，保留最近 30 次及最近 30 个活跃日的末次记录。建议定期导出到另一块本地磁盘。','Orbit stores personal data in data and snapshots in backups. The latest 30 saves and the last save on each of 30 active days are retained. Export to a separate local drive regularly.')}</p>
+ <p class="note">${cloud?L('个人数据保存在 Cloudflare。项目和工具库各保留最近 30 次保存及最近 30 个活跃日的末次快照，时间按北京时间显示。请定期分别导出两份 JSON。演示数据只在本浏览器保存。','Cloudflare keeps the last 30 saves and the latest snapshot on each of 30 active days for each store (UTC+8). Export both JSON files regularly. Demo data stays in this browser.'):L('个人数据保存在 Orbit 的 data 文件夹。每次更改后自动备份至 backups，保留最近 30 次及最近 30 个活跃日的末次记录。建议定期导出到另一块本地磁盘。','Orbit stores personal data in data and snapshots in backups. The latest 30 saves and the last save on each of 30 active days are retained. Export to a separate local drive regularly.')}</p>
  ${B('download',L('导出项目与需求 JSON','Export projects and requests'),'Download','btn primary')}
  ${mine()?B('snapshots',L('项目与需求自动备份','Project snapshots'),'Database'):''}
  <hr><h3>${L('迁移或合并到我的空间','Import into My workspace')}</h3>
@@ -526,7 +538,7 @@ function correct(id,i){
  })
 }
 async function start(){
- main.innerHTML=empty(L('连接本机数据库…','Connecting…'));
+ main.innerHTML=empty(cloud?L('正在读取云端数据…','Connecting to the cloud…'):L('连接本机数据库…','Connecting…'));
  await loadSpace();if(location.hash==='#library'&&!reviewing)tab=4;
  libUI.restoreState(librarySession);render()
 }

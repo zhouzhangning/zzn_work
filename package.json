@@ -1,0 +1,14 @@
+{
+  "name": "orbit-personal",
+  "private": true,
+  "engines": { "node": ">=22.19.0" },
+  "scripts": {
+    "dev": "wrangler dev --local --ip 127.0.0.1 --var ORBIT_KEY:local-only-orbit-personal",
+    "test": "node --test tests/cloud.test.mjs",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}

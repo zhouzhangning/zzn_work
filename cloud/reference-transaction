@@ -1,0 +1,21 @@
+#!/bin/sh
+# Optional local hook. Copy to .git/hooks/reference-transaction to enable in a single clone.
+[ "$1" = committed ] || exit 0
+[ "$(git config --local --get orbit.deployOnPush)" = true ] || exit 0
+while read -r old new ref; do
+  [ "$ref" = refs/remotes/origin/main ] || continue
+  [ "$(git reflog show -1 --format='%H %gs' "$ref")" = "$new update by push" ] || continue
+  [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || continue
+  [ "$(git rev-parse HEAD)" = "$new" ] || continue
+  [ "$(git remote get-url --push origin)" = https://github.com/zhouzhangning/zzn_work.git ] || continue
+  if [ -n "$(git status --porcelain)" ] || [ -n "$(git ls-files --others -- src/main/resources/static)" ]; then
+    echo "Orbit: skipped deployment because the working tree contains unpublished changes." >&2
+    continue
+  fi
+  echo "Orbit: main pushed. Checking and publishing to Cloudflare." >&2
+  export CI=true WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true
+  if ! (npm test && npm run deploy) </dev/null >&2; then
+    echo "Orbit: the GitHub push succeeded, but Cloudflare deployment failed." >&2
+  fi
+done
+exit 0

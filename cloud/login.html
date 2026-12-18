@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>登录 · Orbit 个人工作台</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:#f5f6fb;color:#202234;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+    main{width:min(400px,92vw);padding:clamp(24px,6vw,38px);border:1px solid #e5e7f1;border-radius:22px;background:white;box-shadow:0 18px 60px #2620450d}
+    header{display:flex;align-items:center;gap:9px;font-weight:700;font-size:22px;letter-spacing:-.5px}
+    svg{color:#6353db}
+    h1{font-size:24px;margin:30px 0 5px}
+    p{color:#63677a;margin:0 0 24px;font-size:14px}
+    label{font-size:14px;font-weight:600}
+    input,button{display:block;width:100%;font:inherit;padding:11px 13px;border-radius:10px}
+    input{margin:7px 0 16px;border:1px solid #cdd0dd;font-size:16px}
+    input:focus-visible,button:focus-visible{outline:3px solid #c9c3ff;outline-offset:2px}
+    button{background:#5c4bce;color:white;font-weight:600;border:none;cursor:pointer}
+    button:hover{background:#5040c4}
+    [role=alert]{color:#a33333;margin:-3px 0 15px}
+    [role=alert]:empty{display:none}
+    footer{font-size:13px;color:#767a8f;margin-top:20px;text-align:center}
+  </style>
+</head>
+<body>
+  <main>
+    <header><svg width="34" height="34" viewBox="0 0 32 32" fill="none" aria-hidden="true"><g transform="rotate(-35 16 16)"><ellipse cx="16" cy="16" rx="15" ry="8.6" stroke="currentColor" stroke-width="3.7"/><circle cx="16" cy="16" r="4.3" fill="currentColor"/></g><circle cx="26.5" cy="5.7" r="3.6" fill="currentColor" stroke="white" stroke-width="1.5"/></svg>Orbit</header>
+    <h1>登录个人工作台</h1>
+    <p>在电脑和手机上查看项目、需求和代码工具库。</p>
+    <form method="post" action="/session">
+      <input type="hidden" name="username" value="Orbit" autocomplete="username">
+      <label for="key">个人登录码</label>
+      <input id="key" type="password" name="key" autocomplete="current-password" required maxlength="128" placeholder="输入个人登录码">
+      <p role="alert">{{message}}</p>
+      <button type="submit">登录</button>
+    </form>
+    <footer>仅限本人使用 · 共用设备上请记得退出</footer>
+  </main>
+</body>
+</html>
