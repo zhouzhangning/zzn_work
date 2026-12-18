@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.system.ApplicationHome;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -29,25 +30,48 @@ final class WorkspaceStore {
     private final ObjectMapper json;
     private final Path backups;
     final Path home;
+    private final boolean library;
+    private WorkspaceStore tools;
     private boolean backedUp=true;
 
+    @Autowired
     WorkspaceStore(ObjectMapper json, @Value("${orbit.home:}") String folder) throws Exception {
+        this(json,(folder.isBlank()?new ApplicationHome(Orbit.class).getDir().toPath():Path.of(folder)).toAbsolutePath().normalize(),false);
+    }
+
+    // Separate files, revision counters and snapshot retention. Never migrate the v2 payload.
+    synchronized WorkspaceStore library() throws Exception {
+        if (library) throw new IllegalStateException();
+        if (tools == null) tools = new WorkspaceStore(json,home,true);
+        return tools;
+    }
+
+    private WorkspaceStore(ObjectMapper json, Path home, boolean library) throws Exception {
         this.json=json;
-        home=(folder.isBlank()?new ApplicationHome(Orbit.class).getDir().toPath():Path.of(folder)).toAbsolutePath().normalize();
+        this.home=home;
+        this.library=library;
         if(home.toString().contains(";")) throw new IllegalArgumentException("Invalid application path");
         Path data=Files.createDirectories(home.resolve("data"));
-        backups=Files.createDirectories(home.resolve("backups"));
-        sql=DriverManager.getConnection("jdbc:h2:file:"+data.resolve("orbit").toString().replace('\\','/')+
+        backups=Files.createDirectories(home.resolve(library?"backups/library":"backups"));
+        sql=DriverManager.getConnection("jdbc:h2:file:"+data.resolve(library?"library":"orbit").toString().replace('\\','/')+
             ";WRITE_DELAY=0;DB_CLOSE_ON_EXIT=FALSE","sa","");
+        try { initialize(); }
+        catch (Exception ex) { sql.close(); throw ex; }
+    }
+    private void initialize() throws Exception {
         try (Statement st=sql.createStatement()) {
             st.execute("CREATE TABLE IF NOT EXISTS workspace (id INT PRIMARY KEY, revision BIGINT NOT NULL, payload CLOB NOT NULL)");
         }
         try (PreparedStatement init=sql.prepareStatement("INSERT INTO workspace SELECT 1,0,? WHERE NOT EXISTS(SELECT id FROM workspace WHERE id=1)")) {
-            init.setString(1,Workspace.EMPTY); init.executeUpdate();
+            init.setString(1,library?ToolLibrary.EMPTY:Workspace.EMPTY); init.executeUpdate();
         }
         State state=read();
-        Workspace.validate(state.workspace());
+        validate(state.workspace());
         if(state.revision()>0) ensureSnapshot(state);
+    }
+    private void validate(JsonNode doc) {
+        if(library) ToolLibrary.validate(doc);
+        else Workspace.validate(doc);
     }
 
     synchronized State read() throws SQLException,IOException {
@@ -59,7 +83,7 @@ final class WorkspaceStore {
 
     // Single-writer local product. Atomic compare-and-set rejects a stale tab.
     synchronized State save(long revision,JsonNode doc,boolean restoring) throws SQLException,IOException {
-        Workspace.validate(doc);
+        validate(doc);
         String value=json.writeValueAsString(doc);
         if(value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>Workspace.LIMIT)
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
@@ -123,5 +147,8 @@ final class WorkspaceStore {
         JsonNode doc=json.readTree(Files.readAllBytes(file));
         return save(revision,doc,true);
     }
-    @PreDestroy synchronized void close() throws SQLException {sql.close();}
+    @PreDestroy synchronized void close() throws SQLException {
+        try { if(tools!=null)tools.close(); }
+        finally { sql.close(); }
+    }
 }

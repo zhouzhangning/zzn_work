@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const url='http://127.0.0.1:17863/', base=path.resolve(__dirname,'..','verify-local');
+const url='http://127.0.0.1:'+Number(process.env.ORBIT_TEST_PORT||17863)+'/', base=path.resolve(__dirname,'..','verify-local');
 const headers={'X-Orbit':'personal-v1'};
 const api=(name,method='GET',doc,rev)=>fetch(url+'api/'+name,{method,body:doc&&JSON.stringify(doc),headers:{...headers,...(rev===undefined?{}:{'X-Revision':String(rev),'Content-Type':'application/json'})}});
 const state=async()=>{let r=await api('workspace');assert.equal(r.status,200);return r.json()};

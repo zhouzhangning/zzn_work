@@ -46,7 +46,7 @@ class LocalApi {
     }
     @GetMapping("/health")
     Map<String,Object> health() {
-        return Map.of("app","orbit-personal","version","1.0.0","pid",ProcessHandle.current().pid(),
+        return Map.of("app","orbit-personal","version","1.1.0","pid",ProcessHandle.current().pid(),
                       "home",store.home.toString());
     }
     @GetMapping("/workspace")
@@ -54,12 +54,32 @@ class LocalApi {
 
     @PutMapping(value="/workspace",consumes="application/json")
     WorkspaceStore.State save(@RequestHeader("X-Revision") long revision,HttpServletRequest req) throws Exception {
+        return store.save(revision,document(req),false);
+    }
+
+    private JsonNode document(HttpServletRequest req) throws IOException {
         byte[] bytes=req.getInputStream().readNBytes(Workspace.LIMIT+1);
         if(bytes.length>Workspace.LIMIT)throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
         JsonNode data;
         try { data=json.readTree(bytes); }
         catch (IOException e){throw new ResponseStatusException(HttpStatus.BAD_REQUEST);}
-        return store.save(revision,data,false);
+        return data;
+    }
+
+    @GetMapping("/library")
+    WorkspaceStore.State library() throws Exception { return store.library().read(); }
+
+    @PutMapping(value="/library",consumes="application/json")
+    WorkspaceStore.State saveLibrary(@RequestHeader("X-Revision") long revision,HttpServletRequest req) throws Exception {
+        return store.library().save(revision,document(req),false);
+    }
+
+    @GetMapping("/library/backups")
+    List<WorkspaceStore.Snapshot> libraryBackups() throws Exception { return store.library().list(); }
+
+    @PostMapping("/library/restore")
+    WorkspaceStore.State restoreLibrary(@RequestHeader("X-Revision") long revision,@RequestParam String file) throws Exception {
+        return store.library().restore(file,revision);
     }
     @GetMapping("/backups")
     List<WorkspaceStore.Snapshot> backups() throws Exception {return store.list();}

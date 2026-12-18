@@ -63,7 +63,7 @@ const dt=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0')
 const date=d=>new Date(d+'T12:00:00'),today=()=>dt(),add=(d,n)=>{let v=date(d);v.setDate(v.getDate()+n);return dt(v)},ago=n=>add(today(),n),days=(a,b)=>Math.round((date(a)-date(b))/86400000),dayname=d=>'日一二三四五六'[date(d).getDay()],mon=d=>add(d,-((date(d).getDay()+6)%7)),short=d=>d?EN?date(d).toLocaleDateString('en-GB',{month:'short',day:'numeric'}):+d.slice(5,7)+'月'+ +d.slice(8)+'日':L("待定","TBD");
 const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&add(d,0)===d;
 const palette=['#6957ed','#397ff0','#f08a36','#0eb397','#a260df','#e05d83','#53708c'],glyphs=['BookOpen','ScanLine','FileText','Calculator','Headset','Boxes','CodeXml'];
-const status=[L('推进中','In progress'),L('待协调','Needs input'),L('已完成','Completed'),L('已搁置','On hold')],stateColor=['var(--green)','var(--gold)','var(--blue)','var(--muted)'],labels=[L('工作台','Overview'),L('我的项目','Projects'),L('需求池','Intake'),L('工作周报','Weekly report')],navicons=['LayoutDashboard','Layers','Inbox','ChartNoAxesCombined'];
+const status=[L('推进中','In progress'),L('待协调','Needs input'),L('已完成','Completed'),L('已搁置','On hold')],stateColor=['var(--green)','var(--gold)','var(--blue)','var(--muted)'],labels=[L('工作台','Overview'),L('我的项目','Projects'),L('需求池','Intake'),L('工作周报','Weekly report'),L('代码工具库','Code library')],navicons=['LayoutDashboard','Layers','Inbox','ChartNoAxesCombined','Boxes'];
 const last=p=>p.logs.at(-1),active=p=>last(p).s<2,orb=p=>`<span class="orb" style="--c:${palette[p.c]}">${I(glyphs[p.c],16)}</span>`;
 const tag=(name,color)=>`<span class="tag" style="--k:${color}"><span class="pip"></span>${E(name)}</span>`,badge=p=>tag(status[last(p).s],stateColor[last(p).s]);
 const empty=(txt,btn='')=>`<div class="empty">${I('Layers',26)}${txt}${btn}</div>`;
@@ -116,10 +116,11 @@ const logo='<svg width="31" height="31" viewBox="0 0 32 32" fill="none"><g trans
 function frame(){
  $('side').innerHTML=`<div class="brand row">${logo}Orbit</div><div>${B('spaces','<span class="square">'+I('Boxes',15)+'</span><span class="grow" style="text-align:left">'+(mine()?L('我的空间','My workspace'):L('演示空间','Demo workspace'))+'</span>'+I('ChevronsUpDown',15),'','space')}
  ${B('search',L('搜索<span class="grow"></span><kbd>Ctrl K</kbd>','Search<span class="grow"></span><kbd>Ctrl K</kbd>'),'Search','find')}
- ${labels.map((n,i)=>B('page:'+i,n+(i===2&&requests().length?'<span class="grow"></span><span class="miniCount">'+requests().length+'</span>':''),navicons[i],'nav '+(tab===i?'on':''))).join('')}
+ ${[0,1,4,2,3].map(i=>B('page:'+i,labels[i]+(i===2&&requests().length?'<span class="grow"></span><span class="miniCount">'+requests().length+'</span>':''),navicons[i],'nav '+(tab===i?'on':''))).join('')}
+ ${tab===4?libUI.sidebar():''}
  <div class="cap apart">${L("进行中的项目","Active projects")} ${ico('new','Plus',L('新建项目','New project'))}</div>
  ${ongoing().slice(0,9).map(p=>`<button class="nav shortcut" style="--c:${palette[p.c]}" data-a="detail:${p.id}">${I(glyphs[p.c],16)}<span class="clip">${E(p.name)}</span></button>`).join('')||L('<div class="small" style="padding:0 12px">还没有进行中的项目</div>','<div class="small" style="padding:0 12px">No active projects</div>')}</div>
- <div class="leftbottom">${B("review",L("会议视图","Present"),"Presentation","nav")}${B('data',L('数据与备份','Data & backups'),'Database','nav')}<div class="saved row ${!readable||storageError?'urgent':''}">${I('HardDrive',15)}${!readable||storageError?L('存储不可用','Storage unavailable'):(mine()?backedUp?L('本机数据库','Local database')+' · v'+revision:L('需检查备份','Check backups'):L('演示 · 浏览器','Demo · Browser'))}</div></div>`;
+ <div class="leftbottom">${B("review",L("会议视图","Present"),"Presentation","nav")}${B('data',L('数据与备份','Data & backups'),'Database','nav')}<div class="saved row ${!readable||storageError?'urgent':''}">${I('HardDrive',15)}${!readable||storageError?L('存储不可用','Storage unavailable'):(mine()?tab===4?libUI.storage():backedUp?L('本机数据库','Local database')+' · v'+revision:L('需检查备份','Check backups'):L('演示 · 浏览器','Demo · Browser'))}</div></div>`;
  const dark=document.documentElement.classList.contains('dark');
  $('top').innerHTML=`<div class="row">${ico('menu','PanelLeft',L('展开或收起导航','Toggle sidebar'))}<span class="vline"></span><span class="faint hideM">${L("项目空间","Workspace")}</span><span class="hideM faint">${I('ChevronRight',14)}</span><b>${labels[tab]}</b></div>
  <div class="righttools">${langButton()}${mine()?B('spaces',L('本地空间','Local workspace'),'LockKeyhole','quiet'):B('mine',L('启用我的空间','Use my workspace'),'ArrowUpRight','mode')}
@@ -202,6 +203,7 @@ function reportRows(){
  if(lines.length)parts[0].push([p.name+' · '+status[l.s]+(p.owner?' · '+p.owner:''),lines]);
  if(l.s<2)parts[l.s===1?1:2].push([p.name+(p.owner?' · '+p.owner:''),[(l.next||l.node||L('待补充','To be defined'))+(l.due?'（'+short(l.due)+'）':'')+(l.d<week?(l.s===1?L(' · 持续等待',' · Still waiting'):L(' · 本周未更新',' · No update this week')):'')]]);
  }
+ libUI.appendReport(parts[0],week,stop);
  return [L('项目周报','Weekly project report')+(mine()?'':L(' · 演示数据',' · Sample data')),week+L(' 至 ',' to ')+end+(stop<end?L('　截至 ','　As of  ')+stop:''),...parts.map((items,i)=>[ [L('一、本周成果与进展','01   Results and progress'),L('二、需协调事项','02   Decisions and support'),L('三、下一步计划','03   Next actions')][i],items])];
 }
 function weekly(){
@@ -214,10 +216,12 @@ function weekly(){
 function render(){
  if(loading)return;
  if(storageError){reviewing=false;document.body.classList.remove('reviewing');frame();main.innerHTML=empty(E(loadError||L('暂时无法加载数据库','Could not load database')),B('reload',L('重新连接','Reconnect'),'','btn primary'));return}
- document.body.classList.toggle('reviewing',reviewing);frame();main.innerHTML=reviewing?meeting():storageError||!readable?empty(L('当前窗口无法使用本地存储，请检查浏览器设置。','Check your browser storage settings before using this workspace.'),B('data',L('数据与备份','Data & backups'),'Database')):[home,projects,requestPage,weekly][tab]();
+ document.body.classList.toggle('reviewing',reviewing);frame();main.innerHTML=reviewing?meeting():storageError||!readable?empty(L('当前窗口无法使用本地存储，请检查浏览器设置。','Check your browser storage settings before using this workspace.'),B('data',L('数据与备份','Data & backups'),'Database')):[home,projects,requestPage,weekly,libUI.view][tab]();
  document.title=labels[tab]+' · Orbit';
 }
-function go(n){tab=n;filter='all';document.body.classList.remove('opened');render();window.scrollTo(0,0)}
+function go(n){
+ if(n===4||location.hash==='#library')history.replaceState(null,'',location.pathname+location.search+(n===4?'#library':''));
+ tab=n;filter='all';document.body.classList.remove('opened');render();window.scrollTo(0,0)}
 function modal(title,body,foot='',drawer=false,submit=null){
  dialog.className=drawer?'drawer':'';
  dialog.innerHTML=`<form autocomplete="off" id="f"><div class="dtop apart"><h2>${E(title)}</h2>${ico('close','X',L('关闭','Close'))}</div><div class="db">${body}<div id="error" class="alert" role="alert"></div></div>${foot?'<div class="dfoot row">'+foot+'</div>':''}</form>`;
@@ -275,6 +279,7 @@ function detail(id){
  <div class="tip">${fact(L('负责人','Owner'),p.owner||L('未分配','Unassigned'))+fact(L('交付节点','Milestone'),l.node)+fact(L('计划日期','Schedule'),l.start+'  →  '+(l.due||L('待定','TBD')))+(active(p)?fact(l.s===1?L('等待协调','Input needed'):L('下一步','Next action'),l.next):'')}</div>
  <div class="section apart"><h3>${L("代码与资料","Code and files")}</h3>${B('edit:'+id,L('编辑','Edit'),'Pencil','quiet')}</div>
  ${p.links.split('\n').map((link,j)=>link.trim()?`<div class="row link">${I('Link',15)}<span class="grow">${E(link)}</span>${ico('link:'+id+':'+j,'Copy',L('复制路径','Copy path'))}</div>`:'').join('')||grey(L('可关联仓库、文件路径或内网地址','Add a repository, file path or intranet URL.'))}
+ ${libUI.forProject(id)}
  <hr><div class="section apart"><h3>${L("项目时间线","Project history")}</h3>${grey(p.logs.length+L(' 条记录',' entries'))}</div>
  ${p.logs.map((v,i)=>`<div class="history"><div class="row"><b>${v.d}</b>${grey(status[v.s])}${v.t?B('correct:'+id+':'+i,L('更正','Edit'),'','tbtn'):''}</div><p class="pre">${E(v.t||(i===0?L('项目建立','Project created'):L('调整节点计划','Schedule updated')))}</p>
  ${v.node?L('<p class="small">节点 · ','<p class="small">Milestone · ')+E(v.node)+'　'+E(v.due)+'</p>':''}
@@ -302,9 +307,9 @@ function record(p,state){
 }
 
 function search(){
- modal(L('搜索','Search'),`<input id="query" placeholder="搜索项目、需求、进展、文件路径…" autofocus><div id="hits" style="margin-top:14px"></div>`);
+ modal(L('搜索','Search'),`<input id="query" placeholder="${L('搜索项目、工具、需求、进展、文件路径…','Search projects, tools, requests, updates and files…')}" autofocus><div id="hits" style="margin-top:14px"></div>`);
  const show=()=>{const q=$('query').value.trim().toLowerCase();
- $('hits').innerHTML=[...db.projects,...db.requests].filter(x=>JSON.stringify(Object.values(x)).toLowerCase().includes(q)).map(x=>B((x.logs?'detail:':'ask:')+x.id,(x.logs?orb(x):I('Inbox'))+'<span class="clip grow">'+E(x.name)+'</span>'+grey(x.logs?L('项目','Project'):L('需求','Request')),'','pick')).join('')||empty(L('没有匹配项','No matches'))};
+ $('hits').innerHTML=libUI.hits(q)+[...db.projects,...db.requests].filter(x=>JSON.stringify(Object.values(x)).toLowerCase().includes(q)).map(x=>B((x.logs?'detail:':'ask:')+x.id,(x.logs?orb(x):I('Inbox'))+'<span class="clip grow">'+E(x.name)+'</span>'+grey(x.logs?L('项目','Project'):L('需求','Request')),'','pick')).join('')||empty(L('没有匹配项','No matches'))};
  $('query').oninput=show;show();
 }
 function legacy(obj){
@@ -340,7 +345,7 @@ async function handle(value){
  case 'choose':return selectProjects();
  case 'risk':onlyRisk=+id===1;break;
  case 'exit':reviewing=false;break;
- case 'lang':put('lang',EN?'zh':'en');sessionStorage.setItem('orbitSession',JSON.stringify({reviewing,tab,meetingIDs,onlyRisk,week,pool,projectMode,view}));location.reload();return;
+ case 'lang':put('lang',EN?'zh':'en');sessionStorage.setItem('orbitSession',JSON.stringify({reviewing,tab,meetingIDs,onlyRisk,week,pool,projectMode,view,library:libUI.state()}));location.reload();return;
  case 'menu': document.body.classList.toggle(innerWidth<=980?'opened':'closed');return;
  case 'close':dialog.close();return;
  case 'theme':put('theme',document.documentElement.classList.toggle('dark')?'dark':'light');frame();return;
@@ -353,7 +358,8 @@ async function handle(value){
  case 'snapshot':return revert(id);
  case 'correct':return correct(id,+j);
  case 'reload':return location.reload();
- case 'page':return go(+id);
+ case 'page':return +id===4?libUI.home():go(+id);
+ case 'lib':return libUI.act(value.slice(4));
  case 'search':return search();
  case 'new':return projectForm();
  case 'log':return record(p);
@@ -398,7 +404,8 @@ let nBefore=nDays();
 window.addEventListener('resize',()=>{if(nBefore!==nDays()&&tab===0){nBefore=nDays();render()}});
 dialog.addEventListener('cancel',ev=>{if(pendingSave)ev.preventDefault()});
 document.documentElement.classList.toggle('dark',get('theme')==='dark');
-try{const v=JSON.parse(sessionStorage.getItem('orbitSession'));sessionStorage.removeItem('orbitSession');if(v){reviewing=!!v.reviewing;tab=v.tab;onlyRisk=!!v.onlyRisk;meetingIDs=v.meetingIDs??null;week=v.week||week;pool=v.pool||0;projectMode=v.projectMode||0;view=v.view||0}}catch{}
+let librarySession;
+try{const v=JSON.parse(sessionStorage.getItem('orbitSession'));sessionStorage.removeItem('orbitSession');if(v){librarySession=v.library;reviewing=!!v.reviewing;tab=v.tab;onlyRisk=!!v.onlyRisk;meetingIDs=v.meetingIDs??null;week=v.week||week;pool=v.pool||0;projectMode=v.projectMode||0;view=v.view||0}}catch{}
 
 
 
@@ -437,8 +444,8 @@ const errText=code=>({
   422:L('数据校验未通过，请检查记录或导入文件。','Invalid workspace data. Check the selected file or record.'),
   404:L('没有找到该备份或接口，请刷新。','Backup or endpoint missing. Reload to refresh.')
 })[code]||L('本地服务未完成请求。请检查日志、磁盘与备份目录。','Check local service logs, disk space and backups.');
-async function api(path,method='GET',body=null){
- const options={method,headers:{'X-Orbit':'personal-v1','X-Revision':String(revision)},cache:'no-store',signal:AbortSignal.timeout(15000)};
+async function api(path,method='GET',body=null,expected=revision){
+ const options={method,headers:{'X-Orbit':'personal-v1','X-Revision':String(expected)},cache:'no-store',signal:AbortSignal.timeout(15000)};
  if(body!==null){options.headers['Content-Type']='application/json';options.body=body}
  let res;
  try{res=await fetch('/api/'+path,options)}catch{throw Error(L('无法确认保存状态。请打开启动脚本，保留当前输入，刷新后核对。','Could not reach Orbit. Start the service, keep your input and refresh to verify.'))}
@@ -459,6 +466,7 @@ async function loadSpace(){
  const sample=get(dataKey());
  db=sample?validate(JSON.parse(sample)):samples();localizeExamples(db);raw=JSON.stringify(db);put(dataKey(),raw)
  }
+ if(serial===viewSerial)await libUI.load(serial);
  }catch(e){storageError=true;loadError=e.message}
  finally{if(serial===viewSerial)loading=false}
 }
@@ -478,11 +486,11 @@ function settings(){
  <div class="tip"><b>${mine()?L('个人空间 · 本机数据库','Personal · Local database'):L('演示空间 · 本浏览器','Demo · Browser only')}</b>
  <p class="note">${db.projects.length} ${L("个项目","projects")} · ${db.requests.length} ${L("个需求","requests")} · ${news().length} ${L("条进展","updates")}${mine()?' · v'+revision:''}</p></div>
  <p class="note">${L('个人数据保存在 Orbit 的 data 文件夹。每次更改后自动备份至 backups，保留最近 30 次及最近 30 个活跃日的末次记录。建议定期导出到另一块本地磁盘。','Orbit stores personal data in data and snapshots in backups. The latest 30 saves and the last save on each of 30 active days are retained. Export to a separate local drive regularly.')}</p>
- ${B('download',L('导出当前空间 JSON','Export workspace JSON'),'Download','btn primary')}
- ${mine()?B('snapshots',L('查看与恢复自动备份','Browse and restore snapshots'),'Database'):''}
+ ${B('download',L('导出项目与需求 JSON','Export projects and requests'),'Download','btn primary')}
+ ${mine()?B('snapshots',L('项目与需求自动备份','Project snapshots'),'Database'):''}
  <hr><h3>${L('迁移或合并到我的空间','Import into My workspace')}</h3>
  <p class="note">${L('在旧看板的「我的空间 → 数据与备份」导出 JSON，然后在此选择。相同编号保留当前记录。旧版 v1 每次会创建新编号，请只导入一次。','Export JSON from your old personal workspace and select it here. Existing IDs are preserved. Import a v1 file only once.')}</p>
- <input id="upload" type="file" accept=".json,application/json" aria-label="JSON"><div id="importInfo"></div></div>`);
+ <input id="upload" type="file" accept=".json,application/json" aria-label="JSON"><div id="importInfo"></div>${libUI.backupPanel()}</div>`);
  backup=null;
  $('upload').onchange=async ev=>{
  const f=ev.target.files[0];if(!f)return;
@@ -519,7 +527,8 @@ function correct(id,i){
 }
 async function start(){
  main.innerHTML=empty(L('连接本机数据库…','Connecting…'));
- await loadSpace();render()
+ await loadSpace();if(location.hash==='#library'&&!reviewing)tab=4;
+ libUI.restoreState(librarySession);render()
 }
 
 function firstUse(){
@@ -527,4 +536,6 @@ function firstUse(){
  return '<section class="panel welcome"><div class="orb" style="--c:#6957ed">'+I('Layers',21)+'</div><h2>'+L('先从一件要推进的事开始','Start with one project')+'</h2><p class="note">'+L('已确认的工作可以直接立项。还在评估的想法先放进需求池。','Create a project for approved work or capture an idea for review.')+'</p><div class="row wrap">'+B('ask',L('记录需求','New request'),'Inbox')+B('data',L('导入旧数据','Import data'),'Upload')+B('demo',L('查看演示空间','View demo'),'','quiet')+'</div></section>'+
  (list.length?'<div class="panel listwrap" style="margin-top:18px"><div class="panelhead apart"><h2>'+L('待评估需求','Open requests')+'</h2>'+B('page:2',L('查看全部','View all'),'','quiet')+'</div>'+list.slice(0,5).map(r=>'<div class="apart entry"><button class="clip" data-a="ask:'+r.id+'">'+E(r.name)+'</button>'+B('convert:'+r.id,L('转为项目','Convert'),'ArrowRight','tbtn')+'</div>').join('')+'</div>':'')
 }
+const libUI=createLibrary();
+window.addEventListener('hashchange',()=>{if(location.hash==='#library'&&!loading&&!pendingSave&&!dialog.open&&!reviewing)libUI.home()});
 start();
