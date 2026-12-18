@@ -1,3 +1,4 @@
+import { Organization } from './organization.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { empty, validateLibrary, validateWorkspace } from './validate.mjs';
 
@@ -41,6 +42,16 @@ export class OrbitSpace extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS versions (revision INTEGER PRIMARY KEY, file TEXT UNIQUE, size INTEGER NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS parts (revision INTEGER, part INTEGER, data BLOB NOT NULL, PRIMARY KEY(revision, part))');
+  }
+
+  organization(op, args) {
+    this.org ??= new Organization(this.ctx, this.env);
+    return this.org.execute(op, args);
+  }
+
+  alarm() {
+    this.org ??= new Organization(this.ctx, this.env);
+    return this.org.alarm();
   }
 
   list() {

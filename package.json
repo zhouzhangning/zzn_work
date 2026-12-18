@@ -1,15 +1,26 @@
 {
   "name": "orbit-personal",
   "private": true,
-  "engines": { "node": ">=22.19.0" },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --var ORBIT_KEY:local-only-orbit-personal",
-    "test": "node --test tests/cloud.test.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "deploy": "wrangler deploy && npm run deploy:pages",
     "deploy:pages": "wrangler pages deploy --cwd pages --project-name zznw --branch main",
-    "check": "wrangler deploy --dry-run"
+    "check": "wrangler deploy --dry-run",
+    "build:web": "node cloud/build.mjs",
+    "pretest": "npm run build:web",
+    "predev": "npm run build:web",
+    "predeploy": "npm run build:web",
+    "precheck": "npm run build:web"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "wrangler": "4.176.0"
   }
 }

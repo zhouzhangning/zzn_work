@@ -18,7 +18,7 @@
     input{margin:7px 0 16px;border:1px solid #cdd0dd;font-size:16px}
     input:focus-visible,button:focus-visible{outline:3px solid #c9c3ff;outline-offset:2px}
     button{background:#5c4bce;color:white;font-weight:600;border:none;cursor:pointer}
-    button:hover{background:#5040c4}
+    a{display:block;text-decoration:none;background:#1477dc;color:white;border-radius:10px;padding:11px 12px;text-align:center;margin:10px 0 18px;font-weight:600}button:hover{background:#5040c4}
     [role=alert]{color:#a33333;margin:-3px 0 15px}
     [role=alert]:empty{display:none}
     footer{font-size:13px;color:#767a8f;margin-top:20px;text-align:center}
@@ -29,14 +29,15 @@
     <header><svg width="34" height="34" viewBox="0 0 32 32" fill="none" aria-hidden="true"><g transform="rotate(-35 16 16)"><ellipse cx="16" cy="16" rx="15" ry="8.6" stroke="currentColor" stroke-width="3.7"/><circle cx="16" cy="16" r="4.3" fill="currentColor"/></g><circle cx="26.5" cy="5.7" r="3.6" fill="currentColor" stroke="white" stroke-width="1.5"/></svg>Orbit</header>
     <h1>登录个人工作台</h1>
     <p>在电脑和手机上查看项目、需求和代码工具库。</p>
+    <p role="alert">{{message}}</p>{{ding}}
     <form method="post" action="/session">
       <input type="hidden" name="username" value="Orbit" autocomplete="username">
       <label for="key">个人登录码</label>
       <input id="key" type="password" name="key" autocomplete="current-password" required maxlength="128" placeholder="输入个人登录码">
-      <p role="alert">{{message}}</p>
+
       <button type="submit">登录</button>
     </form>
-    <footer>仅限本人使用 · 共用设备上请记得退出</footer>
+    <footer>共用设备上请记得退出</footer>
   </main>
 </body>
 </html>

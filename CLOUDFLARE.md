@@ -1,6 +1,6 @@
-# Orbit 云端个人版
+# Orbit 云端个人与团队版
 
-云端版供一个人跨设备使用，所有持有个人登录码的人都能读写同一份数据。请妥善保管登录码，使用共用设备后从「切换空间 → 退出登录」退出。登录有效期为 30 天，重新设置登录码会让所有旧会话失效。
+[钉钉接入、项目授权与恢复指南](cloud/TEAM.md) 提供企业开通步骤。首次绑定前保留个人登录码，只有原账号能管理组织。绑定指定管理员钉钉后关闭原登录码，旧设备需重新授权。共用设备使用完毕请退出。请勿共享登录码。
 
 ## 本地开发
 
@@ -13,7 +13,7 @@ npm run dev
 
 打开 [本机预览](http://127.0.0.1:8787/)，开发登录码为 `local-only-orbit-personal`。此登录码仅适用于本机 HTTP 预览，线上禁止使用。测试数据位于本机的 `.wrangler/`，与线上及 Windows 原版相互独立。
 
-- `src/main/resources/static/` 保存两版共用的界面。Worker 在返回 HTML 时添加云端标识，Java 版继续使用本机模式。
+- `src/main/resources/static/` 保存 Windows 原版。云端构建从这里复用页面、基础样式和工具图标，由 `cloud/ui/` 提供云端交互。运行 `npm run build:web` 生成 `dist/team/`。开发期间修改源文件后需要重新构建。
 - `cloud/worker.mjs` 负责登录、会话、限流和请求路由。网站只发布静态资源目录与 Worker，不发布仓库根目录。
 - `cloud/storage.mjs` 用 SQLite Durable Objects 分别保存项目和工具库。每次写入都检查版本号。切换设备后请刷新读取最新数据。遇到冲突时复制尚未保存的内容，刷新后核对再提交。
 - `cloud/validate.mjs` 与 Java 端的 Workspace、ToolLibrary 使用相同数据格式。修改格式时同步更新两端和测试。
@@ -24,6 +24,8 @@ npm run check
 ```
 
 测试使用临时存储，覆盖登录保护、并发冲突、恢复、跨块文档与快照保留。第二条命令只检查打包结果。原版仍可用 `build.cmd` 构建。
+
+云端团队逻辑由 `cloud/team.mjs`、`cloud/organization.mjs` 和 `cloud/dingtalk.mjs` 处理。原有个人库仍为 `workspace` 和 `library`，其他成员按内部账号分库。组织、授权和团队项目使用 `org-v2`。不要更改现有对象名称。
 
 ## 线上结构与更新
 
@@ -36,7 +38,7 @@ npm test
 npm run deploy
 ```
 
-仅需重试 Pages 发布时可运行 `npm run deploy:pages`。已配置的 Worker Secret 会保留。不要在聊天、Git、前端、命令参数或构建日志中写入真实登录码。登录码只在 Worker 上配置，在其他设备登录时使用同一个码。需要更换时运行 `npx wrangler secret put ORBIT_KEY`，按提示输入新的随机登录码，并同步更新自己的密码管理器。轮换后旧会话和旧登录码都会失效。
+仅需重试 Pages 发布时可运行 `npm run deploy:pages`。已配置的 Worker Secret 会保留。不要在聊天、Git、前端、命令参数或构建日志中写入真实登录码。登录码只在 Worker 上配置，在其他设备登录时使用同一个码。需要更换时运行 `npx wrangler secret put ORBIT_KEY`，按提示输入新的随机登录码，并同步更新自己的密码管理器。轮换后旧的个人登录码及其会话失效。已绑定钉钉时仍需保留 ORBIT_KEY，轮换该值不会重新开放个人登录。
 
 ### 在其他电脑上开发
 
@@ -60,9 +62,10 @@ GitHub Actions 默认对 main 的每次推送执行测试和打包检查。要�
 
 ### 首次部署到其他账号
 
-在新账号创建独立的 Pages 直接上传项目，生产分支设为 main。检查实际分配的域名，同步调整 `pages/wrangler.jsonc`、`pages/public/_worker.js`、`package.json` 和测试中的项目名与域名。切勿覆盖已有站点。依次执行下列命令，使用密码管理器生成至少 32 位的随机字母数字登录码，在第二步的安全提示中输入。
+在新账号创建独立的 Pages 直接上传项目，生产分支设为 main。检查实际分配的域名，同步调整 `pages/wrangler.jsonc`、`pages/public/_worker.js`、`package.json` 、`cloud/worker.mjs`、钉钉回调及测试中的项目名与域名。切勿覆盖已有站点。依次执行下列命令，使用密码管理器生成至少 32 位的随机字母数字登录码，在第二步的安全提示中输入。
 
 ```powershell
+npm run build:web
 npx wrangler deploy
 npx wrangler secret put ORBIT_KEY
 npm run deploy:pages
@@ -76,4 +79,4 @@ npm run deploy:pages
 
 首次上线是空库。Windows 版的 H2 文件不会自动同步。需要迁移时，在 Windows 版「我的空间 → 数据与备份」分别导出项目与需求、代码工具库两份 JSON。在云端「我的空间 → 数据与备份」先导入项目，再导入工具库，核对数量及关联。相同编号保留云端已有记录。导出文件可能包含备忘、内部路径和个人内容，请自行保管。
 
-每个库的单份 JSON 上限为 16 MiB，各保留最近 30 次保存及最近 30 个活跃日的末次快照，按北京时间归档。恢复会新建一个版本，上一版仍可恢复。建议另外定期导出两份 JSON。演示空间只存于当前浏览器。
+每个个人库的单份 JSON 上限为 16 MiB，各保留最近 30 次保存及最近 30 个活跃日的末次快照，按北京时间归档。恢复会新建一个版本，上一版仍可恢复。建议另外定期导出两份 JSON。演示空间只存于当前浏览器。

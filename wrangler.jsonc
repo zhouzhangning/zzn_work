@@ -6,19 +6,39 @@
   "workers_dev": false,
   "preview_urls": false,
   "assets": {
-    "directory": "./src/main/resources/static",
+    "directory": "./dist/team",
     "binding": "ASSETS",
     "run_worker_first": true
   },
   "durable_objects": {
-    "bindings": [{ "name": "SPACES", "class_name": "OrbitSpace" }]
+    "bindings": [
+      {
+        "name": "SPACES",
+        "class_name": "OrbitSpace"
+      }
+    ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["OrbitSpace"] }
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "OrbitSpace"
+      ]
+    }
   ],
-  "ratelimits": [{
-    "name": "LOGIN_LIMIT",
-    "namespace_id": "1786301",
-    "simple": { "limit": 10, "period": 60 }
-  }]
+  "ratelimits": [
+    {
+      "name": "LOGIN_LIMIT",
+      "namespace_id": "1786301",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/30 * * * *"
+    ]
+  }
 }
