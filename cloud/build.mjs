@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { buildSync } from 'esbuild';
 import { createRequire } from 'node:module';
+import { buildHandoffZip } from './skill-package.mjs';
 const require = createRequire(import.meta.url);
 const lucide = require('lucide-react'),
   React = require('react'),
@@ -10,13 +11,14 @@ const base = 'src/main/resources/static/',
   ui = 'cloud/ui/';
 const read = (path) => readFileSync(path, 'utf8');
 mkdirSync(out, { recursive: true });
+writeFileSync(out + 'orbit-handoff.zip', buildHandoffZip());
 const html = read(base + 'index.html')
   .replace('<main id="main"></main>', '<main id="main"></main><div id="teamRoot"></div>')
   .replace('<script src="/orbit.js">', '<script src="/team.js"></script><script src="/orbit.js">');
 writeFileSync(out + 'index.html', html);
 writeFileSync(
   out + 'orbit.css',
-  read(base + 'orbit.css') + '\n' + read(ui + 'additions.css') + '\n' + read(ui + 'reader.css'),
+  read(base + 'orbit.css') + '\n' + read(ui + 'additions.css') + '\n' + read(ui + 'reader.css') + '\n' + read(ui + 'tasks.css'),
 );
 for (const name of ['library.css', 'tool-covers.js']) copyFileSync(base + name, out + name);
 copyFileSync(ui + 'library.js', out + 'library.js');
@@ -45,7 +47,7 @@ const policy = buildSync({
   target: 'es2021',
 }).outputFiles[0].text;
 const bootstrap = `${policy}\nconst readerDirectory=${JSON.stringify(directory)},readerIcons=${JSON.stringify(readerIcons)};\n`;
-writeFileSync(out + 'orbit.js', bootstrap + reader + '\n' + read(ui + 'orbit.js'));
+writeFileSync(out + 'orbit.js', [bootstrap + reader, read(ui + 'tasks.js'), read(ui + 'orbit.js')].join('\n'));
 buildSync({
   entryPoints: [ui + 'team.jsx'],
   outfile: out + 'team.js',

@@ -9,6 +9,8 @@ const encoder = new TextEncoder();
 const routes = new Map([
   ['GET /api/workspace', 'workspace'],
   ['PUT /api/workspace', 'workspace'],
+  ['GET /api/tasks', 'workspace'],
+  ['POST /api/tasks', 'workspace'],
   ['GET /api/backups', 'workspace'],
   ['POST /api/restore', 'workspace'],
   ['GET /api/library', 'library'],
@@ -235,6 +237,8 @@ async function handle(request, env) {
   }
   if (path.startsWith('/api/')) {
     if (expected && expected !== uid) return locked(401);
+    // A tab left open across account changes must never work on the new user's cards.
+    if (path === '/api/tasks' && expected !== uid) return locked(401);
     if (path === '/api/reader') {
       if (expected !== uid) return locked(401);
       const headers = new Headers(request.headers);

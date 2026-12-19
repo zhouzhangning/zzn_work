@@ -26,6 +26,8 @@ test('Pages serves the production host and forwards authenticated requests to th
   assert.equal((await entry.fetch('https://preview.zznw.pages.dev/')).status, 404);
   assert.match(await (await send('/')).text(), /登录个人工作台/);
   assert.equal((await send('/api/workspace')).status, 401);
+  assert.equal((await send('/api/tasks')).status, 401);
+  assert.equal((await send('/orbit-handoff.zip')).status, 401);
   const signIn = await send('/session', { method: 'POST', headers: { Origin: origin },
     body: new URLSearchParams({ key }) });
   assert.equal(signIn.status, 303);
@@ -33,7 +35,18 @@ test('Pages serves the production host and forwards authenticated requests to th
   assert.match(cookie, /^__Host-orbit=.*; Secure/);
   const headers = { Cookie: cookie.split(';')[0], 'X-Orbit': 'personal-v1' };
   assert.match(await (await send('/', { headers })).text(), /data-cloud="true"/);
-  assert.equal((await send('/orbit.js', { headers })).status, 200);
+  const ui = await send('/orbit.js', { headers });
+  assert.equal(ui.status, 200);
+  const bundle = await ui.text();
+  assert.match(bundle, /createTaskBoard\(\)/);
+  assert.match(bundle, /href="\/orbit-handoff\.zip"/);
+  const download = await send('/orbit-handoff.zip', { headers });
+  assert.equal(download.status, 200);
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), readFileSync('dist/team/orbit-handoff.zip'));
+  assert.equal((await send('/api/tasks', { headers })).status, 401);
+  const tasks = await send('/api/tasks', { headers: { ...headers, 'X-Orbit-Account': 'u0' } });
+  assert.equal(tasks.status, 200);
+  assert.deepEqual((await tasks.json()).tasks, []);
   assert.equal((await send('/api/workspace', { headers })).status, 200);
   assert.equal((await send('/api/library', { headers })).status, 200);
 });

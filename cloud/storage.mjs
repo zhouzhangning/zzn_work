@@ -1,6 +1,7 @@
 import { Organization } from './organization.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { empty, validateLibrary, validateWorkspace } from './validate.mjs';
+import { TaskStore } from './tasks.mjs';
 
 const maxSize = 16 * 1024 * 1024;
 const partSize = 1024 * 1024;
@@ -88,6 +89,12 @@ export class OrbitSpace extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    // Cards share the account's project store so publishing a confirmed summary
+    // and recording its source can commit together. Their histories stay separate.
+    if (url.pathname === '/api/tasks') {
+      this.tasks ??= new TaskStore(this, maxSize);
+      return this.tasks.fetch(request, url.searchParams, readDocument);
+    }
     const library = url.pathname.startsWith('/api/library');
     const kind = library ? 'library' : 'workspace';
     if (request.method === 'GET') {

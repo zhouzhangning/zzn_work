@@ -483,7 +483,7 @@ function frame() {
   $('side').innerHTML =
     `<div class="brand row">${logo}Orbit</div><div>${B('spaces', '<span class="square">' + I('Boxes', 15) + '</span><span class="grow" style="text-align:left">' + (mine() ? L('我的空间', 'My workspace') : L('演示空间', 'Demo workspace')) + '</span>' + I('ChevronsUpDown', 15), '', 'space')}
  ${B('search', L('搜索<span class="grow"></span><kbd>Ctrl K</kbd>', 'Search<span class="grow"></span><kbd>Ctrl K</kbd>'), 'Search', 'find')}
- ${[0, 1, ...(mine() ? [6] : []), 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
+ ${[0, 1, ...(mine() ? [7, 6] : []), 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
   ${mine() && admin() ? B('admin', labels[5], 'Shield', 'nav ' + (tab === 5 ? 'on' : '')) : ''}
  ${tab === 4 ? libUI.sidebar() : ''}
 ${
@@ -680,6 +680,7 @@ function home() {
       B('review', L('会议视图', 'Present'), 'Presentation', 'quiet hideM') + actions(),
     ) +
     metrics() +
+    (mine() && scope !== 2 ? tasks.home() : '') +
     timeline(ongoing()) +
     '<div class="bottom">' +
     section(L('最近进展', 'Recent updates'), 'feed', feedHTML(news().slice(0, 4))) +
@@ -809,7 +810,7 @@ function weekly() {
 }
 function render() {
   if (loading) return;
-  if (!mine() && tab === 6) tab = 0;
+  if (!mine() && (tab === 6 || tab === 7)) tab = 0;
   if (storageError) {
     reviewing = false;
     document.body.classList.remove('reviewing');
@@ -832,17 +833,17 @@ function render() {
           ),
           B('data', L('数据与备份', 'Data & backups'), 'Database'),
         )
-      : [home, projects, requestPage, weekly, libUI.view, () => '', center.view][tab]();
+      : [home, projects, requestPage, weekly, libUI.view, () => '', center.view, tasks.view][tab]();
   document.title = labels[tab] + ' · Orbit';
   refreshExtras();
 }
 function go(n) {
-  if (n === 6 && !mine()) n = 0;
-  if (n === 6 || location.hash === '#reader' || n === 4 || location.hash === '#library')
+  if ((n === 6 || n === 7) && !mine()) n = 0;
+  if (n === 7 || location.hash === '#tasks' || n === 6 || location.hash === '#reader' || n === 4 || location.hash === '#library')
     history.replaceState(
       null,
       '',
-      location.href.split('#')[0] + (n === 6 ? '#reader' : n === 4 ? '#library' : ''),
+      location.href.split('#')[0] + (n === 7 ? '#tasks' : n === 6 ? '#reader' : n === 4 ? '#library' : ''),
     );
   tab = n;
   filter = 'all';
@@ -1029,6 +1030,7 @@ function detail(id) {
      .join('') ||
    grey(L('可关联仓库、文件路径或内网地址', 'Add a repository, file path or intranet URL.'))
  }
+ ${mine() ? tasks.forProject(id) : ''}
  ${libUI.forProject(id)}`
  }
  <hr><div class="section apart"><h3>${L('项目时间线', 'Project history')}</h3>${grey(p.logs.length + L(' 条记录', ' entries'))}</div>
@@ -1243,6 +1245,7 @@ async function copy(t) {
 }
 async function handle(value) {
   const [a, id, j] = value.split(':');
+  if (a === 'task' && mine() && !loginMode && !reviewing) return tasks.act(id, j);
   let p = pBy(id);
   if (loginMode) return;
   if (p && p.team && roleOf(p) < 1) return;
@@ -1346,6 +1349,7 @@ async function handle(value) {
     case 'reload':
       return location.reload();
     case 'page':
+      if (+id === 7 && mine()) return tasks.act('list', 'all');
       return +id === 4 ? libUI.home() : go(+id);
     case 'lib':
       return libUI.act(value.slice(4));
@@ -1683,7 +1687,7 @@ async function loadSpace() {
       raw = JSON.stringify(db);
       put(dataKey(), raw);
     }
-    if (serial === viewSerial) await libUI.load(serial);
+    if (serial === viewSerial) await Promise.all([libUI.load(serial), tasks.load(serial)]);
   } catch (e) {
     storageError = true;
     loadError = e.message;
@@ -1718,7 +1722,8 @@ function settings() {
     `<div class="stack">
  <div class="tip"><b>${mine() ? (cloud ? L('个人空间 · 云端数据库', 'Personal · Cloud database') : L('个人空间 · 本机数据库', 'Personal · Local database')) : L('演示空间 · 本浏览器', 'Demo · Browser only')}</b>
  <p class="note">${mine() ? personalData().ws.projects.length : db.projects.length} ${L('个项目', 'projects')} · ${db.requests.length} ${L('个需求', 'requests')} · ${(mine() ? personalData().ws : db).projects.flatMap((p) => p.logs).filter((l) => l.t).length} ${L('条进展', 'updates')}${mine() ? ' · v' + revision : ''}</p></div>
- <p class="note">导入、导出、快照和恢复只涉及个人项目、需求与个人工具。团队项目和权限保持独立。项目与工具库分别保留最近 30 次保存和最近 30 个活跃日的末次快照。</p>
+ <p class="note">项目、工具库与任务卡分别导出。团队项目和权限保持独立。项目与工具库分别保留最近 30 次保存和最近 30 个活跃日的末次快照。恢复项目快照不会改动任务卡。</p>
+ ${mine() ? tasks.backupPanel() : ''}
  ${B('download', L('导出项目与需求 JSON', 'Export projects and requests'), 'Download', 'btn primary')}
  ${mine() ? B('snapshots', L('项目与需求自动备份', 'Project snapshots'), 'Database') : ''}
  <hr><h3>${L('迁移或合并到我的空间', 'Import into My workspace')}</h3>
@@ -1829,6 +1834,7 @@ async function start() {
   if (tab === 5 && admin()) bridge.draw({ nav: 'members' });
   if (location.hash === '#library' && !reviewing) tab = 4;
   if (location.hash === '#reader' && mine() && !reviewing) tab = 6;
+  if (location.hash === '#tasks' && mine() && !reviewing) tab = 7;
   libUI.restoreState(librarySession);
   render();
 }
@@ -2378,7 +2384,8 @@ function cleanImported(doc) {
       links,
       owner,
       goal,
-      logs: logs.map(({ d, s, t, node, next, start, due, proof }) => ({
+      logs: logs.map(({ d, s, t, node, next, start, due, proof, sourceTask }) => ({
+        ...(typeof sourceTask === 'string' && /^[a-f0-9]{32}$/.test(sourceTask) ? { sourceTask } : {}),
         d,
         s,
         t,
@@ -2420,7 +2427,12 @@ function refreshExtras() {
 bootTeam();
 const center = createReader(readerDirectory, readerIcons);
 const libUI = createLibrary();
+const tasks = createTaskBoard();
+labels[7] = L('我的任务', 'My tasks');
+navicons[7] = 'List';
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#tasks' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
+    tasks.act('list', 'all');
   if (location.hash === '#reader' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
     go(6);
   if (location.hash === '#library' && !loading && !pendingSave && !dialog.open && !reviewing)
