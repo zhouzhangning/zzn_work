@@ -121,12 +121,21 @@ const EN = (() => {
   L = (zh, en) => (EN ? en : zh);
 if (EN) document.documentElement.lang = 'en';
 const cloud = true;
+function leaveAccount() {
+  tasks.book.reset();
+  document.documentElement.hidden = true;
+  location.replace('/');
+}
 if (cloud) {
   window.addEventListener('pageshow', (e) => {
-    if (e.persisted) location.reload();
+    if (e.persisted) {
+      tasks.book.reset();
+      document.documentElement.hidden = true;
+      location.reload();
+    }
   });
   window.addEventListener('storage', (e) => {
-    if (e.key === 'orbit.logout') location.reload();
+    if (e.key === 'orbit.logout') leaveAccount();
   });
 }
 function localizeExamples(d) {
@@ -483,7 +492,7 @@ function frame() {
   $('side').innerHTML =
     `<div class="brand row">${logo}Orbit</div><div>${B('spaces', '<span class="square">' + I('Boxes', 15) + '</span><span class="grow" style="text-align:left">' + (mine() ? L('我的空间', 'My workspace') : L('演示空间', 'Demo workspace')) + '</span>' + I('ChevronsUpDown', 15), '', 'space')}
  ${B('search', L('搜索<span class="grow"></span><kbd>Ctrl K</kbd>', 'Search<span class="grow"></span><kbd>Ctrl K</kbd>'), 'Search', 'find')}
- ${[0, 1, ...(mine() ? [7, 6] : []), 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
+  ${[0, 1, ...(mine() ? [7, 8, 6] : []), 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
   ${mine() && admin() ? B('admin', labels[5], 'Shield', 'nav ' + (tab === 5 ? 'on' : '')) : ''}
  ${tab === 4 ? libUI.sidebar() : ''}
 ${
@@ -810,7 +819,7 @@ function weekly() {
 }
 function render() {
   if (loading) return;
-  if (!mine() && (tab === 6 || tab === 7)) tab = 0;
+  if (!mine() && [6,7,8].includes(tab)) tab = 0;
   if (storageError) {
     reviewing = false;
     document.body.classList.remove('reviewing');
@@ -833,22 +842,25 @@ function render() {
           ),
           B('data', L('数据与备份', 'Data & backups'), 'Database'),
         )
-      : [home, projects, requestPage, weekly, libUI.view, () => '', center.view, tasks.view][tab]();
+      : [home, projects, requestPage, weekly, libUI.view, () => '', center.view, tasks.view, tasks.book.view][tab]();
+  if (tab === 8 && mine() && !reviewing) tasks.book.mounted();
   document.title = labels[tab] + ' · Orbit';
   refreshExtras();
 }
 function go(n) {
-  if ((n === 6 || n === 7) && !mine()) n = 0;
-  if (n === 7 || location.hash === '#tasks' || n === 6 || location.hash === '#reader' || n === 4 || location.hash === '#library')
+  if ([6,7,8].includes(n) && !mine()) n = 0;
+  const routes = {4:'#library',6:'#reader',7:'#tasks',8:'#rules'};
+  if (routes[n] || Object.values(routes).includes(location.hash))
     history.replaceState(
       null,
       '',
-      location.href.split('#')[0] + (n === 7 ? '#tasks' : n === 6 ? '#reader' : n === 4 ? '#library' : ''),
+      location.href.split('#')[0] + (routes[n] || ''),
     );
   tab = n;
   filter = 'all';
   document.body.classList.remove('opened');
   render();
+  if (n === 8 && $('rbFilter') && !tasks.book.dirty()) tasks.book.refresh();
   window.scrollTo(0, 0);
 }
 function modal(title, body, foot = '', drawer = false, submit = null) {
@@ -1118,15 +1130,16 @@ function record(p, state) {
 }
 
 function search() {
+  if (tab === 8 && $('rbFilter')) { $('rbFilter').focus(); $('rbFilter').select(); return; }
   if (tab === 6) return center.search();
   modal(
     L('搜索', 'Search'),
-    `<input id="query" placeholder="${mine() && scope === 2 ? '搜索团队项目和进展…' : L('搜索项目、工具、需求、进展、文件路径…', 'Search projects, tools, requests, updates and files…')}" autofocus><div id="hits" style="margin-top:14px"></div>`,
+    `<input id="query" placeholder="${mine() && scope === 2 ? '搜索团队项目和进展…' : mine() ? L('搜索项目、守则、工具、需求、进展…', 'Search projects, rules, tools, requests and updates…') : L('搜索项目、工具、需求、进展、文件路径…', 'Search projects, tools, requests, updates and files…')}" autofocus><div id="hits" style="margin-top:14px"></div>`,
   );
   const show = () => {
     const q = $('query').value.trim().toLowerCase();
     $('hits').innerHTML =
-      (mine() && scope === 2 ? '' : libUI.hits(q)) +
+      tasks.book.hits(q) + (mine() && scope === 2 ? '' : libUI.hits(q)) +
         [...scoped(), ...(mine() && scope === 2 ? [] : db.requests)]
           .filter((x) => JSON.stringify(Object.values(x)).toLowerCase().includes(q))
           .map((x) =>
@@ -1143,8 +1156,13 @@ function search() {
           )
           .join('') || empty(L('没有匹配项', 'No matches'));
   };
-  $('query').oninput = show;
+  const query = $('query');
+  query.oninput = show;
   show();
+  if (mine() && scope !== 2 && !reviewing && !tasks.book.dirty())
+    tasks.book.refresh().then(() => {
+      if (dialog.open && $('query') === query && query.value) show();
+    });
 }
 function legacy(obj) {
   if (!Array.isArray(obj.items)) throw Error(L('不支持的文件格式。', 'Unsupported file format.'));
@@ -1193,6 +1211,7 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function switchSpace(s) {
+  if (!tasks.book.canLeave()) return;
   if (!readable) throw Error(L('当前浏览器存储不可用。', 'Browser storage is unavailable.'));
   sessionStorage.setItem('orbit.demo', s === 'demo' ? 'yes' : 'no');
   scope = 1;
@@ -1240,11 +1259,13 @@ async function copy(t) {
       L('复制内容', 'Copy text'),
       `<textarea id="copytext" readonly style="height:45vh">${E(t)}</textarea>`,
     );
+    $('copytext').value = t;
     $('copytext').select();
   }
 }
 async function handle(value) {
   const [a, id, j] = value.split(':');
+  if (a === 'rule' && mine() && !loginMode && !reviewing) return tasks.book.act(id, j);
   if (a === 'task' && mine() && !loginMode && !reviewing) return tasks.act(id, j);
   let p = pBy(id);
   if (loginMode) return;
@@ -1318,12 +1339,13 @@ async function handle(value) {
       return;
 
     case 'logout': {
+      if (!tasks.book.canLeave()) return;
       const response = await fetch('/session', { method: 'DELETE' });
       if (!response.ok) throw Error(L('退出失败，请重试。', 'Sign out failed. Please retry.'));
       try {
         localStorage.setItem('orbit.logout', String(Date.now()));
       } catch {}
-      location.replace('/');
+      leaveAccount();
       return;
     }
     case 'spaces':
@@ -1651,7 +1673,7 @@ async function api(path, method = 'GET', body = null, expected = revision) {
     );
   }
   if (!res.ok) {
-    if (res.status === 401) location.replace('/');
+    if (res.status === 401) leaveAccount();
     const err = await res.json().catch(() => ({}));
     throw Error(err.error || errText(res.status));
   }
@@ -1827,6 +1849,12 @@ function correct(id, i) {
   );
 }
 async function start() {
+  try {
+    const route = sessionStorage.getItem('orbit.afterLogin');
+    sessionStorage.removeItem('orbit.afterLogin');
+    if (!location.hash && ['#tasks','#library','#reader','#rules'].includes(route))
+      history.replaceState(null, '', route);
+  } catch {}
   main.innerHTML = empty(
     cloud ? L('正在读取云端数据…', 'Connecting to the cloud…') : L('连接本机数据库…', 'Connecting…'),
   );
@@ -1835,6 +1863,7 @@ async function start() {
   if (location.hash === '#library' && !reviewing) tab = 4;
   if (location.hash === '#reader' && mine() && !reviewing) tab = 6;
   if (location.hash === '#tasks' && mine() && !reviewing) tab = 7;
+  if (location.hash === '#rules' && mine() && !reviewing) tab = 8;
   libUI.restoreState(librarySession);
   render();
 }
@@ -1940,7 +1969,7 @@ let personal = blank(),
 const personalData = () => ({ ws: personal });
 function applyTeam(data) {
   if (actor && actor !== data.uid) {
-    location.replace('/');
+    leaveAccount();
     throw Error('会话已改变');
   }
   if (data.version < currentVersion) return;
@@ -2430,7 +2459,11 @@ const libUI = createLibrary();
 const tasks = createTaskBoard();
 labels[7] = L('我的任务', 'My tasks');
 navicons[7] = 'List';
+labels[8] = L('AI 开发守则', 'AI rules');
+navicons[8] = 'BookOpen';
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#rules' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
+    return go(8);
   if (location.hash === '#tasks' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
     tasks.act('list', 'all');
   if (location.hash === '#reader' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)

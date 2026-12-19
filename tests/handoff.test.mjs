@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -10,8 +10,8 @@ import { buildHandoffZip } from '../cloud/skill-package.mjs';
 
 const script = fileURLToPath(new URL('../integrations/orbit-handoff/scripts/handoff.mjs', import.meta.url));
 
-test('Handoff download is a reproducible ZIP of just the four LF-normalized skill files', () => {
-  const files = ['SKILL.md', 'agents/openai.yaml', 'references/usage.md', 'scripts/handoff.mjs'];
+test('Handoff download is a reproducible ZIP of only approved LF-normalized skill files', () => {
+  const files = ['SKILL.md', 'agents/openai.yaml', 'references/usage.md', 'scripts/handoff.mjs', 'scripts/check_rules.py'];
   const archive = buildHandoffZip();
   assert.ok(Buffer.isBuffer(archive));
   assert.deepEqual(buildHandoffZip(), archive);
@@ -186,4 +186,69 @@ test('Handoff preserves unresolved merges and reports conflicts without listing 
   assert.equal(report.gitReady, false);
   assert.doesNotMatch(JSON.stringify(report), /data\.txt/);
   assert.deepEqual(readFileSync(join(a, 'data.txt')), before);
+});
+
+test('Rules bridge exports only current per-scope results and prioritizes unresolved failures', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { a, root, env } = machines(t);
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  const bridge = join(dirname(script), 'check_rules.py');
+  const task = { schema: 'orbit-work/v1', taskId: 'f'.repeat(32), revision: 3, mode: 'ui', agent: 'claude', domain: 'paper' };
+  const file = join(root, '工作.json');
+  const fixture = join(root, '守则');
+  const api = join(fixture, 'apps', 'desktop', 'terse_personal');
+  mkdirSync(api, { recursive: true });
+  writeFileSync(join(api, '__init__.py'), '__version__ = "0.10.0"');
+  writeFileSync(join(api, 'paths.py'), 'from pathlib import Path\ndef data_dir(): return Path(__file__).parent');
+  // Simulate just the desktop API. Test real SQLite selection, validation and time conversion.
+  writeFileSync(join(api, 'work_order.py'), `
+from types import SimpleNamespace
+class Receipts:
+    def __init__(self, path): self.path = path
+def make_plan(project, mode, agent, domain, task):
+    assert project.name == 'office'
+    assert (mode, agent, domain) == ('改界面', 'Claude Code', 'paper-research')
+    return SimpleNamespace(key=task, revision='a'*40, version='b'*64, rule_version='c'*64)
+`);
+  const run = (expected, raw = JSON.stringify(task)) => {
+    writeFileSync(file, raw);
+    const result = spawnSync(python, ['-I', '-B', bridge, file, '--project', a, '--rules', fixture],
+      { env, encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, expected, result.stderr);
+    assert.equal(expected === 2 ? result.stdout : result.stderr, '');
+    assert.doesNotMatch(result.stdout + result.stderr, /sensitive|office|work-checks\.sqlite3|Traceback/);
+    if (expected !== 2) return JSON.parse(result.stdout);
+  };
+  const path = join(api, 'work-checks.sqlite3');
+  run(2);
+  assert.throws(() => readFileSync(path), { code: 'ENOENT' });
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('CREATE TABLE receipts(id INTEGER PRIMARY KEY,task,workspace,revision,rules,scope,ok,stamp)');
+    const add = (scope, ok, workspace = 'b', rules = 'c') =>
+      db.prepare('INSERT INTO receipts VALUES(NULL,?,?,?,?,?,?,?)').run(task.taskId + '@3', workspace.repeat(64),
+        'a'.repeat(40), rules.repeat(64), scope, ok, '2026-12-20T11:00:00+08:00');
+    add('Node 测试', 1);
+    add('Node 测试', 0);
+    add('人工界面检查', 1);
+    const expected = { ...task, schema: 'orbit-check/v1', commit: 'a'.repeat(40), workspace: 'b'.repeat(64),
+      rules: 'c'.repeat(64), checkedAt: '2026-12-20T03:00:00Z' };
+    assert.deepEqual(run(1), { ...expected, scope: 'node', passed: false });
+    add('Node 测试', 1);
+    assert.deepEqual(run(0), { ...expected, scope: 'node', passed: true });
+    add('Node 测试', 1, 'd');
+    const current = readFileSync(path);
+    assert.deepEqual(run(0), { ...expected, scope: 'visual', passed: true });
+    for (const patch of [{ taskId: '0'.repeat(32) }, { taskId: 'sensitive' }, { revision: true }, { revision: 4 },
+      { mode: 'bogus' }, { domain: [] }, { agent: 'placeholder' }, { command: 'sensitive' }]) {
+      run(2, JSON.stringify({ ...task, ...patch }));
+    }
+    run(2, '{"revision":1,' + JSON.stringify(task).slice(1));
+    assert.deepEqual(readFileSync(path), current);
+    add('人工界面检查', 1, 'b', 'd');
+    run(2);
+  } finally {
+    db.close();
+  }
 });

@@ -24,6 +24,13 @@ const handoff = {
   commit: 'b'.repeat(40), remote: 'verified', staged: 0, modified: 0, untracked: 0,
   conflicts: 0, checkedAt: new Date().toISOString(),
 };
+const devRule = { mode: 'ui', agent: 'codex', domain: '', note: '仅自己可见的窄屏规则' };
+const receipt = task => ({
+  schema: 'orbit-check/v1', taskId: task.id, revision: task.revision,
+  mode: devRule.mode, agent: devRule.agent, domain: devRule.domain,
+  commit: handoff.commit, workspace: 'c'.repeat(64), rules: 'd'.repeat(64),
+  scope: 'visual', passed: true, checkedAt: new Date().toISOString(),
+});
 const command = (op, task, data = {}) => ({
   op, requestId: randomUUID(), ...(task && { id: task.id, revision: task.revision }), ...data,
 });
@@ -111,7 +118,7 @@ test('task reads, exports and mutations require the current private account', as
   assert.equal((await a.post(create({ handoff: { ...handoff, path: 'D:/private' } }))).status, 422);
   assert.equal((await a.post(create({ state: 'done' }))).status, 422);
   assert.deepEqual(await a.list(), []);
-  const task = await a.write(create());
+  const task = await a.write(create({ devRule }));
   const [owner, member] = await bindMembers();
   assert.equal((await a.call('/api/tasks')).status, 401);
   assert.equal((await owner.get(task.id)).title, task.title);
@@ -127,9 +134,106 @@ test('task reads, exports and mutations require the current private account', as
   const other = await member.write(create({ title: '成员个人任务' }));
   assert.deepEqual((await member.list()).map(item => item.id), [other.id]);
   assert.deepEqual((await owner.list()).map(item => item.id), [task.id]);
-  assert.doesNotMatch(JSON.stringify(await ok(owner.call('/api/team'))), /私人调试笔记|成员个人任务/);
+  assert.doesNotMatch(JSON.stringify(await ok(owner.call('/api/team'))), /私人调试笔记|成员个人任务|窄屏规则/);
   assert.equal((await member.call('/session', 'DELETE')).status, 204);
   assert.equal((await member.call('/api/tasks')).status, 401);
+});
+
+test('task rules are optional, strict, and edits invalidate proof while old histories still replay', async t => {
+  const { a, b } = await setup(t);
+  for (const bad of [{ agent: 'unknown' }, { domain: 'unknown' }, { mode: 'unknown' },
+    { unknown: 'extra' }, { note: 'secret=example' }, { note: 'D:/private' }, { note: 'x'.repeat(1201) }]) {
+    assert.equal((await a.post(create({ devRule: { ...devRule, ...bad } }))).status, 422);
+  }
+  const old = await a.write(create({ proof: '原验收记录' }));
+  const revised = await b.write(command('edit', old, { patch: { criteria: '改为检查手机布局' } }));
+  assert.equal(revised.proof, '');
+  const legacy = await a.backup();
+  // Before task rules, an edit to criteria did not clear the original proof.
+  const prior = legacy.tasks[0];
+  delete prior.history[1].patch.proof;
+  prior.proof = old.proof;
+  const { a: restored } = await setup(t);
+  assert.equal((await ok(restored.post(command('import', null, { backup: legacy })))).imported, 1);
+  assert.deepEqual(await restored.get(old.id), prior);
+  const fixed = await a.write(command('edit', revised, { patch: { devRule, proof: '一次核对' } }));
+  assert.deepEqual((await b.get(fixed.id)).devRule, devRule);
+  const changed = await a.write(command('edit', fixed, { patch: { devRule: { ...devRule, note: '新增条件' } } }));
+  assert.equal(changed.proof, '');
+  const following = await a.write(command('edit', changed, { patch: { devRule: null } }));
+  assert.equal(following.devRule, null);
+  assert.equal((await a.post(command('edit', following, { patch: { check: receipt(following) } }))).status, 422);
+  assert.equal((await ok(a.post(command('import', null, { backup: await a.backup() })))).skipped, 1);
+});
+
+test('only a matching local check can accompany a handoff, stays private and survives backup', async t => {
+  const { a, b, restart } = await setup(t);
+  const ready = await a.write(create({ handoff, devRule: null }));
+  const active = await a.write(command('claim', ready, { device: 'A' }));
+  const check = receipt(active);
+  const evidence = { artifact: '手机界面 v2', proof: '窄屏已核对' };
+  const submit = patch => a.post(report(active, 'review', { ...evidence, ...patch }));
+  assert.equal((await submit({ devRule })).status, 422);
+  assert.equal((await submit({ check })).status, 422);
+  for (const bad of [
+    { taskId: '9'.repeat(32) }, { revision: active.revision - 1 }, { mode: 'fix' }, { agent: 'gemini' },
+    { domain: 'paper' }, { scope: 'unknown' }, { passed: 'true' }, { passed: false }, { workspace: '' },
+    { commit: 'a'.repeat(40) }, { rules: 'abc' }, { checkedAt: 'yesterday' }, { path: 'D:/private' },
+  ]) {
+    assert.equal((await submit({ devRule, check: { ...check, ...bad } })).status, 422);
+  }
+  const review = (await ok(submit({ devRule, check }))).task;
+  assert.deepEqual(review.devRule, devRule);
+  assert.deepEqual(review.check, check);
+  await restart();
+  assert.deepEqual((await b.get(active.id)).check, check);
+  const done = await b.write(command('accept', review));
+  await b.write(command('publish', done, { summary: '布局适配', workspaceRevision: 1 }));
+  assert.doesNotMatch(JSON.stringify(await b.workspace()), /窄屏|orbit-check|devRule/);
+  const backup = await a.backup();
+  const tampered = structuredClone(backup);
+  tampered.tasks[0].check.workspace = 'e'.repeat(64);
+  const { a: restored } = await setup(t);
+  assert.equal((await restored.post(command('import', null, { backup: tampered }))).status, 422);
+  await ok(restored.post(command('import', null, { backup })));
+  assert.deepEqual(await restored.get(done.id), await a.get(done.id));
+});
+
+test('failed checks, late reports and earlier runs cannot certify a new result', async t => {
+  const { a } = await setup(t);
+  const claim = task => a.write(command('claim', task, { device: 'A' }));
+  const active = await claim(await a.write(create({ devRule })));
+  const proof = { proof: '本轮记录', artifact: 'v1' };
+  const check = receipt(active);
+  assert.equal((await a.post(report(active, 'review', { ...proof, check, devRule: { ...devRule, note: '替换' } }))).status, 422);
+  const failed = await a.write(report(active, 'ready', { ...proof, check: { ...check, passed: false } }));
+  assert.equal(failed.check.passed, false);
+  const retry = await claim(failed);
+  assert.equal(retry.check, null);
+  assert.equal(retry.proof, '');
+  assert.equal((await a.post(report(retry, 'review', {}))).status, 422);
+  assert.equal((await ok(a.post(report(active, 'review', { ...proof, check })))).late, true);
+  assert.equal((await a.get(active.id)).check, null);
+  const checked = await a.write(report(retry, 'ready', { ...proof, check: receipt(retry) }));
+  const changed = await a.write(command('edit', checked, { patch: { criteria: '新增长标题测试' } }));
+  assert.equal(changed.check, null);
+  assert.equal(changed.proof, '');
+  const updated = await claim(changed);
+  const logged = await a.write(report(updated, 'ready', { ...proof, check: receipt(updated) }));
+  const switched = await a.write(command('edit', logged, { patch: { devRule: { ...devRule, note: '改用新规范' } } }));
+  assert.equal(switched.check, null);
+  assert.equal(switched.proof, '');
+  const run = await claim(switched);
+  const submitted = await a.write(report(run, 'review', { ...proof, check: receipt(run) }));
+  const back = await a.write(command('return', submitted, { patch: { next: '修改布局' } }));
+  assert.equal(back.check, null);
+  assert.equal(back.proof, '');
+  const last = await claim(back);
+  const again = await a.write(report(last, 'review', { ...proof, check: receipt(last) }));
+  const accepted = await a.write(command('accept', again));
+  assert.deepEqual(accepted.check, again.check);
+  assert.equal((await a.post(command('accept', again))).status, 409);
+  assert.equal((await ok(a.post(command('import', null, { backup: await a.backup() })))).skipped, 1);
 });
 
 test('separate cards do not contend; concurrent claims, transfer and late receipts survive restart', async t => {

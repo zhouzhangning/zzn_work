@@ -1,0 +1,19 @@
+{
+  "modes": {
+    "只解释": "只读查证，指出依据和仍不确定的地方。不要改动文件、运行构建或发布。",
+    "改界面": "先确认影响范围和验收办法。复用项目组件，检查窄屏、长中文、键盘操作和桌面布局，说明实际验证结果。",
+    "修复问题": "先复现再修复。优先用能暴露原问题的回归检查验证，并检查受影响的相邻功能。",
+    "开发功能": "先写清目标、边界、影响和验收条件。涉及数据、权限或跨模块时补充风险和恢复办法。",
+    "发布版本": "只准备发布核对清单。检查目标、准确版本、已有授权、当前检查和可恢复版本。授权与证据缺失时不要执行发布。"
+  },
+  "agents": {"Codex": "AGENTS.md", "Claude Code": "CLAUDE.md", "Gemini CLI": "GEMINI.md"},
+  "rules": [
+    {"id":"personal","source":"skills/zzn-skill/SKILL.md","text":"用中文简明说明。先自行核实，保护现有工作，尊重桌面操作授权。"},
+    {"id":"engineering","source":"skills/engineering-standard/SKILL.md","text":"检查本地状态，先定验收，说明验证范围与遗漏。小修从简，变更行为先写方案。","except":["只解释"]},
+    {"id":"project","project":"AGENTS.md","text":"核对项目入口及目标子目录约定。"},
+    {"id":"onboarding","project":"README-AI.md","text":"按本项目的启动和验证方式操作。"},
+    {"id":"design","project":"DESIGN.md","text":"遵循本项目的配色、字体、布局和交互。","only":["改界面"]},
+    {"id":"release","project":"docs/release-checklist.md","text":"核对项目发布步骤、回退包和线上验证办法。","only":["发布版本"]},
+    {"id":"approval","source":"docs/ai-approval-rules.md","text":"只在已确认的范围内操作，缺少关键权限时说明阻塞。","only":["发布版本","开发功能"]}
+  ]
+}

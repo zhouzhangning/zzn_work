@@ -2,6 +2,7 @@ import { Organization } from './organization.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { empty, validateLibrary, validateWorkspace } from './validate.mjs';
 import { TaskStore } from './tasks.mjs';
+import { DevRules } from './dev-rules.mjs';
 
 const maxSize = 16 * 1024 * 1024;
 const partSize = 1024 * 1024;
@@ -23,13 +24,13 @@ function state(revision, bytes) {
 
 const fail = status => Response.json({ status }, { status });
 
-async function readDocument(request) {
-  if (Number(request.headers.get('Content-Length')) > maxSize) return null;
+async function readDocument(request, limit = maxSize) {
+  if (Number(request.headers.get('Content-Length')) > limit) return null;
   const chunks = [];
   let size = 0;
   for await (const part of request.body || []) {
     size += part.byteLength;
-    if (size > maxSize) return null;
+    if (size > limit) return null;
     chunks.push(part);
   }
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
@@ -89,6 +90,10 @@ export class OrbitSpace extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/dev-rules') {
+      this.rules ??= new DevRules(this);
+      return this.rules.fetch(request, readDocument);
+    }
     // Cards share the account's project store so publishing a confirmed summary
     // and recording its source can commit together. Their histories stay separate.
     if (url.pathname === '/api/tasks') {

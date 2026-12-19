@@ -1,11 +1,11 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
 
-const files = ['SKILL.md', 'agents/openai.yaml', 'references/usage.md', 'scripts/handoff.mjs'];
+const files = ['SKILL.md', 'agents/openai.yaml', 'references/usage.md', 'scripts/handoff.mjs', 'scripts/check_rules.py'];
 const source = new URL('../integrations/orbit-handoff/', import.meta.url);
 const prefix = '.agents/skills/orbit-handoff/';
 
-// Four small, stored entries. A fixed DOS date and LF text make the ZIP reproducible
+// A fixed allowlist, DOS date and LF text make the ZIP reproducible
 // across Windows and Linux. Never enumerate a working directory for a public download.
 export function buildHandoffZip() {
   const body = [], directory = [];

@@ -47,7 +47,11 @@ const policy = buildSync({
   target: 'es2021',
 }).outputFiles[0].text;
 const bootstrap = `${policy}\nconst readerDirectory=${JSON.stringify(directory)},readerIcons=${JSON.stringify(readerIcons)};\n`;
-writeFileSync(out + 'orbit.js', [bootstrap + reader, read(ui + 'tasks.js'), read(ui + 'orbit.js')].join('\n'));
+const rules = buildSync({
+  entryPoints: [ui + 'rule-guide.mjs'], bundle: true, write: false,
+  format: 'iife', globalName: 'RuleGuide', target: 'es2021',
+}).outputFiles[0].text;
+writeFileSync(out + 'orbit.js', [bootstrap + reader, rules, read(ui + 'rule-book.js'), read(ui + 'dev-rules.js'), read(ui + 'tasks.js'), read(ui + 'orbit.js')].join('\n'));
 buildSync({
   entryPoints: [ui + 'team.jsx'],
   outfile: out + 'team.js',

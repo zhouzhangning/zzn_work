@@ -1,5 +1,6 @@
 import { Problem, requireThat } from './team.mjs';
 import { validateWorkspace } from './validate.mjs';
+import { normalizeDevRule } from './dev-rules.mjs';
 
 const utf8 = new TextEncoder();
 const token = () => crypto.randomUUID().replaceAll('-', '');
@@ -10,7 +11,7 @@ const fields = {
   projectId: 60, toolId: 60, title: 140, criteria: 2000, environment: 2000,
   progress: 4000, next: 2000, artifact: 2000, proof: 2000, blocker: 2000,
 };
-const editable = [...Object.keys(fields), 'handoff'];
+const editable = [...Object.keys(fields), 'handoff', 'devRule'];
 const report = ['progress', 'next', 'artifact', 'proof', 'blocker', 'handoff'];
 const open = ['ready', 'waiting', 'decision', 'active'];
 const targets = ['ready', 'waiting', 'decision', 'review'];
@@ -44,9 +45,48 @@ function evidence(x) {
 function patch(x, allowed) {
   shape(x, allowed);
   const result = {};
-  for (const [key, v] of Object.entries(x))
-    result[key] = key === 'handoff' ? evidence(v) : value(v, fields[key]);
+  for (const [key, v] of Object.entries(x)) {
+    if (key === 'handoff') result[key] = evidence(v);
+    else if (key === 'devRule') result[key] = v === null ? null : normalizeDevRule(v);
+    else result[key] = value(v, fields[key]);
+  }
   return result;
+}
+
+// A local result is user-supplied evidence, not an attestation by the server.
+// Pin the effective rule when a task previously followed its project defaults.
+function reportPatch(data, before, late = false) {
+  requireThat(record(data));
+  const { check, devRule, ...rest } = data;
+  const result = patch(rest, report);
+  if (check == null) {
+    requireThat(devRule === undefined);
+    if (check === null) result.check = null;
+    return result;
+  }
+  shape(check, ['schema', 'taskId', 'revision', 'mode', 'agent', 'domain', 'commit',
+    'workspace', 'rules', 'scope', 'passed', 'checkedAt']);
+  requireThat(check.schema === 'orbit-check/v1' && check.taskId === before.id);
+  requireThat(Number.isSafeInteger(check.revision) && check.revision > 0 &&
+    (late ? check.revision <= before.revision : check.revision === before.revision));
+  requireThat(typeof check.commit === 'string' && /^([a-f0-9]{40}|[a-f0-9]{64})$/.test(check.commit));
+  for (const hash of [check.workspace, check.rules])
+    requireThat(typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash));
+  requireThat(['manual', 'visual', 'review', 'python', 'node'].includes(check.scope));
+  requireThat(typeof check.passed === 'boolean');
+  timestamp(check.checkedAt);
+  const { mode, agent, domain } = check;
+  if (devRule !== undefined) {
+    result.devRule = normalizeDevRule(devRule);
+    requireThat(late || !before.devRule || same(result.devRule, before.devRule));
+  }
+  // Another device may already have changed the rule on a late report.
+  const rule = result.devRule ?? (late ? normalizeDevRule({ mode, agent, domain, note: '' }) : before.devRule);
+  requireThat(rule && mode === rule.mode && agent === rule.agent && domain === rule.domain,
+    422, '请核对检查所用的开发守则。');
+  const git = 'handoff' in result ? result.handoff : (late ? null : before.handoff);
+  requireThat(!git || check.commit === git.commit, 422, '检查与 Git 快照的版本不同。');
+  return { ...result, check };
 }
 function emptyCard(taskId) {
   return {
@@ -58,21 +98,28 @@ function emptyCard(taskId) {
 
 // The same transitions reconstruct an exported card. A file cannot silently
 // replace the current outcome or insert unvalidated data into its history.
-function advance(before, x, at, newRun) {
+function advance(before, x, at, newRun, replay = false) {
   const { op } = x;
   const task = { ...before, revision: before.revision + 1, updatedAt: at };
   const event = { op, at, device: before.device, runId: before.runId };
   checkState(op === 'unarchive' ? before.archived : !before.archived);
   if (['create', 'edit', 'handoff', 'return'].includes(op)) {
-    const allowed = op === 'return' ? ['next'] : op === 'handoff' ? report : editable;
-    const changes = patch(x.patch, allowed);
+    const changes = op === 'handoff' ? reportPatch(x.patch, before)
+      : patch(x.patch, op === 'return' ? ['next'] : editable);
     if (op === 'return') requireThat(changes.next);
     if (op === 'edit') requireThat(Object.keys(changes).length);
     Object.assign(task, changes);
-    // A proof belongs to the tested artifact, not just to a task title.
-    if (task.artifact !== before.artifact || task.handoff?.commit !== before.handoff?.commit
-      || task.handoff?.repo !== before.handoff?.repo || task.toolId !== before.toolId) {
+    // Older event streams retained proof when criteria changed. Persist an
+    // explicit clearing patch for new edits so both generations replay exactly.
+    const scopeChanged = task.criteria !== before.criteria || task.projectId !== before.projectId;
+    if (!replay && scopeChanged && before.proof && !('proof' in changes))
+      task.proof = changes.proof = '';
+    const replaced = task.artifact !== before.artifact || task.handoff?.commit !== before.handoff?.commit
+      || task.handoff?.repo !== before.handoff?.repo || task.toolId !== before.toolId;
+    const stale = before.check && (scopeChanged || !same(task.handoff, before.handoff) || !task.check);
+    if (replaced || stale || changes.check || !same(task.devRule ?? null, before.devRule ?? null)) {
       task.proof = changes.proof || '';
+      if (before.check && !changes.check) task.check = null;
     }
     event.patch = changes;
   }
@@ -98,6 +145,10 @@ function advance(before, x, at, newRun) {
       task.blocker = '';
       task.device = event.device = value(x.device, 64, true);
       task.runId = event.runId = newRun;
+      if (task.check) {
+        task.check = null;
+        task.proof = '';
+      }
       break;
     case 'handoff':
       checkState(before.state === 'active' && x.runId === before.runId);
@@ -116,7 +167,10 @@ function advance(before, x, at, newRun) {
       checkState(before.state === 'review');
       task.state = op === 'accept' ? 'done' : 'ready';
       task.blocker = '';
-      if (op === 'return') task.proof = '';
+      if (op === 'return') {
+        task.proof = '';
+        if (task.check) task.check = null;
+      }
       break;
     case 'publish':
       checkState(before.state === 'done' && !before.publishedAt);
@@ -142,8 +196,10 @@ function advance(before, x, at, newRun) {
   if (open.includes(task.state)) requireThat(task.next, 422, '请填写下一步。');
   if (task.state === 'waiting' || task.state === 'decision')
     requireThat(task.blocker, 422, '请填写正在等待或需要决定的事项。');
-  if (task.state === 'review')
+  if (task.state === 'review') {
+    requireThat(!task.check || task.check.passed, 422, '本次检查未通过，请先修复再提交验收。');
     requireThat(task.artifact && task.proof, 422, '请提供成果位置和验收证据。');
+  }
   event.revision = task.revision;
   event.state = task.state;
   return { task, event };
@@ -152,7 +208,7 @@ function advance(before, x, at, newRun) {
 function lateReport(task, x, device, at) {
   requireThat(targets.includes(x.target));
   return {
-    op: 'late', at, device, runId: x.runId, patch: patch(x.patch, report),
+    op: 'late', at, device, runId: x.runId, patch: reportPatch(x.patch, task, true),
     target: x.target, revision: task.revision, state: task.state,
   };
 }
@@ -175,7 +231,7 @@ function validateBackup(item) {
       requireThat(runs.has(x.runId) && x.runId !== card.runId);
       requireThat(same(lateReport(card, x, runs.get(x.runId), x.at), x));
     } else {
-      const { task, event } = advance(card, x, x.at, x.runId);
+      const { task, event } = advance(card, x, x.at, x.runId, true);
       requireThat(same(event, x));
       if (x.op === 'claim' || x.op === 'transfer') {
         requireThat(!runs.has(x.runId));
@@ -356,6 +412,7 @@ export class TaskStore {
       checkState(run && Number.isSafeInteger(x.revision) && x.revision <= before.revision);
       const assignment = JSON.parse(run.data);
       checkState(x.revision >= assignment.revision);
+      if (x.patch?.check) requireThat(x.patch.check.revision === x.revision);
       this.append(before.id, lateReport(before, x, assignment.device, at));
       return { id: before.id, late: true };
     }

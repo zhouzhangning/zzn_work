@@ -11,6 +11,8 @@ const routes = new Map([
   ['PUT /api/workspace', 'workspace'],
   ['GET /api/tasks', 'workspace'],
   ['POST /api/tasks', 'workspace'],
+  ['GET /api/dev-rules', 'workspace'],
+  ['POST /api/dev-rules', 'workspace'],
   ['GET /api/backups', 'workspace'],
   ['POST /api/restore', 'workspace'],
   ['GET /api/library', 'library'],
@@ -144,6 +146,14 @@ async function handle(request, env) {
     c = configuration(env);
   if (path === '/auth/dingtalk/events') return events(request, env, url, c);
   if ((origin || (method !== 'GET' && method !== 'HEAD')) && origin !== url.origin) return locked(403);
+  // A form POST or OAuth redirect drops the fragment. Remember only known workspace tabs.
+  if (path === '/login-route.js' && method === 'GET') {
+    return new Response(`try {
+      if (['#tasks','#library','#reader','#rules'].includes(location.hash))
+        sessionStorage.setItem('orbit.afterLogin',location.hash);
+      else if (location.pathname === '/') sessionStorage.removeItem('orbit.afterLogin');
+    } catch {}`, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } });
+  }
   const key = env.ORBIT_KEY;
   if (typeof key !== 'string' || key.trim().length < 24 || (!local && key.startsWith('local-only-'))) {
     return path.startsWith('/api/') ? locked(503) : login(503, '尚未配置个人登录码。');
@@ -237,8 +247,8 @@ async function handle(request, env) {
   }
   if (path.startsWith('/api/')) {
     if (expected && expected !== uid) return locked(401);
-    // A tab left open across account changes must never work on the new user's cards.
-    if (path === '/api/tasks' && expected !== uid) return locked(401);
+    // A tab left open across account changes must never read the next user's private data.
+    if ((path === '/api/tasks' || path === '/api/dev-rules') && expected !== uid) return locked(401);
     if (path === '/api/reader') {
       if (expected !== uid) return locked(401);
       const headers = new Headers(request.headers);

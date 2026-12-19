@@ -1,4 +1,4 @@
 interface:
   display_name: "Orbit 多电脑交接"
-  short_description: "整理个人任务卡的交接快照，在另一台电脑核对仓库、分支和版本"
+  short_description: "整理交接快照，核对本机开发守则检查、仓库和版本"
   default_prompt: "请用 $orbit-handoff 核对当前任务能否换电脑继续，说明缺什么并生成 Orbit 交接草稿。"
