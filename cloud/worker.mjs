@@ -361,10 +361,21 @@ export default {
     try {
       result = await handle(request, env, trace);
     } catch (e) {
-      result =
-        e instanceof Problem
+      if (request.method === 'POST' && new URL(request.url).pathname === '/session') {
+        // Never log the request, the form, the session, or raw exception details.
+        console.error('account_session_failed', e instanceof Problem ? e.status : 500);
+        result = new Response(
+          '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+          '<title>登录暂未完成 · Orbit</title><main style="margin:12vh auto;max-width:26em;padding:24px;font:16px/1.7 system-ui">' +
+          '<h1>登录暂未完成</h1><p>服务暂时不可用，请返回首页查看账号状态，稍后再试。</p>' +
+          '<a href="/">返回工作台首页</a></main></html>',
+          { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
+        );
+      } else {
+        result = e instanceof Problem
           ? Response.json({ status: e.status, error: e.message }, { status: e.status })
           : locked(500);
+      }
     }
     if (
       trace.uid &&

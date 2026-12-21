@@ -1,4 +1,4 @@
-import { pbkdf2Sync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { pbkdf2Sync, randomBytes, timingSafeEqual, createHash, scryptSync } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { OWNER, ROOT, user, requireThat, newId } from './team.mjs';
 
@@ -9,7 +9,10 @@ const equal = (a, b) => {
   const hash = (x) => createHash('sha256').update(x).digest();
   return timingSafeEqual(hash(a), hash(b));
 };
-const hash = (password, salt) => pbkdf2Sync(password, salt, 600000, 32, 'sha256');
+// Local workerd permits PBKDF2 counts that the deployed runtime rejects.
+// s1 identifies this fixed parameter set. Never infer costs from client input.
+const prefix = 's1$';
+const hash = (password, salt) => scryptSync(password, salt, 32, { N: 16384, r: 8, p: 5 });
 const eligible = (u) => u && !u.left && !u.missing && u.status === 'active';
 const invalid = '账号或密码不正确，或账号暂不可用。';
 function validPassword(password, name) {
@@ -34,7 +37,7 @@ export class Accounts {
   }
   save(u, password, temporary = false) {
     const salt = randomBytes(16).toString('hex');
-    const verifier = hash(password, salt).toString('hex');
+    const verifier = prefix + hash(password, salt).toString('hex');
     this.run(
       'INSERT OR REPLACE INTO credentials VALUES(?,?,?,?,?)',
       u.id,
@@ -47,8 +50,16 @@ export class Accounts {
     this.run('DELETE FROM tickets WHERE k=?', 'try:' + u.login);
   }
   check(record, password) {
+    const saved = record?.verifier || '';
+    // Only the previous local runtime could create an untagged credential.
+    if (/^[a-f0-9]{64}$/.test(saved)) {
+      const prior = pbkdf2Sync(password, record.salt, 600000, 32, 'sha256');
+      return timingSafeEqual(prior, Buffer.from(saved, 'hex'));
+    }
     const actual = hash(password, record?.salt || '0'.repeat(32));
-    return timingSafeEqual(actual, Buffer.from(record?.verifier || '0'.repeat(64), 'hex')) && !!record;
+    const valid = saved.startsWith(prefix) && /^[a-f0-9]{64}$/.test(saved.slice(prefix.length));
+    const expected = valid ? Buffer.from(saved.slice(prefix.length), 'hex') : Buffer.alloc(32);
+    return timingSafeEqual(actual, expected) && valid;
   }
   consume({ id, correct } = {}) {
     if (!id || this.org.take('proof:' + id)) return false;

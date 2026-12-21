@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { randomBytes, randomUUID, createHash, pbkdf2Sync } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createTestHarness } from 'wrangler';
 import { Journal, limits } from '../cloud/journal.mjs';
 import { signForm } from './signin.mjs';
 import { mac, verifyChallenge } from '../cloud/challenge.mjs';
 import { initial } from '../cloud/team.mjs';
+import { Accounts } from '../cloud/accounts.mjs';
 
 const secret = () => randomBytes(24).toString('hex');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -49,6 +50,27 @@ async function cookie(response) {
   assert.equal(response.status, 303);
   return response.headers.get('set-cookie').split(';')[0];
 }
+
+test('new credentials avoid the production PBKDF2 cap and old local records still verify', () => {
+  let record;
+  const a = new Accounts({
+    run(sql, ...fields) {
+      if (sql.startsWith('INSERT OR REPLACE INTO credentials')) {
+        const [uid, login, salt, verifier] = fields;
+        record = { uid, login, salt, verifier };
+      }
+    },
+    revoke() {},
+  });
+  const password = secret(), u = initial().users[0];
+  a.save(u, password);
+  assert.match(record.verifier, /^s1\$[a-f0-9]{64}$/);
+  assert.ok(a.check(record, password));
+  assert.ok(!a.check(record, secret()));
+  assert.ok(!a.check({ ...record, verifier: 'unknown' }, password));
+  const old = pbkdf2Sync(password, record.salt, 600000, 32, 'sha256').toString('hex');
+  assert.ok(a.check({ ...record, verifier: old }, password));
+});
 
 test('five characters are accepted at every password entry point, including repeated digits', async (t) => {
   const { server, login, api } = await app(t);
