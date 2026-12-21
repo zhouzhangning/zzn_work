@@ -1,5 +1,5 @@
 'use strict';
-function reportProductName(product){return libUI.reportProductName(product)}
+function reportProductName(product,bound){return libUI.reportProductName(product,bound)}
 function mountLibraryReports(){return libUI.mountLibraryReports()}
 function resetLibraryReports(){libUI.resetLibraryReports()}
 
@@ -136,37 +136,39 @@ function resetLibraryReports(){
  reportExpiry=0;reportFailed=false;
 }
 function productOwners(){
- if(productIndex)return productIndex;
- const owners=new Map(),names=new Map();
- for(const t of tools){
-  owners.set(t.id,t);
-  names.set(t.name,names.has(t.name)?null:t);
- }
- for(const t of tools)if(t.slug&&!owners.has(t.slug))owners.set(t.slug,t);
- for(const [name,t] of names)if(t&&!owners.has(name))owners.set(name,t);
- return productIndex=owners;
+ return productIndex??=new Map(tools.map(t=>[t.id,t]));
 }
-function reportProductName(product){
- return canSeeReports()?productOwners().get(product)?.name||product:product;
+function reportProductName(product,bound){
+ return canSeeReports()?productOwners().get(bound||product)?.name||product:product;
+}
+function updateReportStats(rows){
+ if(!canSeeReports())return;
+ reportRequest=null;
+ reportTotals=new Map(rows.map(({product,...totals})=>[product,totals]));
+ reportFailed=false;reportExpiry=Date.now()+30000;
 }
 function productAliases(t){
- const owners=productOwners();
- return [...new Set([t.slug,t.id,t.name])].filter(p=>owners.get(p)===t&&reportTotals?.has(p));
+ if(!reportTotals)return [];
+ const aliases=[];
+ for(const [p,row] of reportTotals){
+  if((row.tool||p)!==t.id)continue;
+  if(p===t.id)aliases.unshift(p);else aliases.push(p);
+ }
+ return aliases;
 }
 function productFor(t,aliases=productAliases(t)){
  if(aliases.length)return aliases.includes(selectedProducts.get(t.id))?selectedProducts.get(t.id):aliases[0];
- // New integrations need a stable product that the upload API accepts.
- return productOwners().get(t.slug)===t&&t.slug.length<=64&&/^[\p{L}\p{M}\p{N} ._#+():-]+$/u.test(t.slug)&&t.slug===t.slug.trim()?t.slug:t.id;
+ return t.id;
 }
 const reportDate=new Intl.DateTimeFormat(EN?'en-GB':'zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 function reportContent(t){
+ const copyId=B('product:'+t.id,T('复制标识','Copy ID'),'Copy','lr-product',T('复制上报标识 ','Copy product ')+t.id);
  if(reportFailed)return '<div class="lr-summary">'+T('问题统计暂不可用','Reports unavailable')+
-  B('retryReports',T('重试','Retry'),'RefreshCw','action')+'</div>';
- if(!reportTotals)return '<div class="lr-summary">'+T('正在加载问题统计…','Loading reports…')+'</div>';
+  B('retryReports',T('重试','Retry'),'RefreshCw','action')+copyId+'</div>';
+ if(!reportTotals)return '<div class="lr-summary">'+T('正在加载问题统计…','Loading reports…')+copyId+'</div>';
  const aliases=productAliases(t),product=productFor(t,aliases),stats=reportTotals.get(product);
  const picker=aliases.length>1?`<label class="lr-picker" data-a="lib:chooseProduct">${T('上报标识','Product')}<select data-report-tool="${E(t.id)}">${selectOpts(aliases.map(p=>[p,p]),product)}</select></label>`:'';
- const meta=stats?'<span>'+T('最近 ','Last ')+E(reportDate.format(stats.lastAt))+'</span>':
-  B('product:'+t.id,'<span class="clip">product · '+E(product)+'</span>','Copy','lr-product',T('复制上报标识 ','Copy product ')+product);
+ const meta=(stats?'<span>'+T('最近 ','Last ')+E(reportDate.format(stats.lastAt))+'</span>':'')+copyId;
  return picker+`<div class="lr-summary"><span><b>${stats?.groups||0}</b> ${T('个问题','issues')} · <b>${stats?.count||0}</b> ${T('次上报','reports')}</span>${meta}</div>
  <div class="lr-buttons">${B('summary:'+t.id,T('问题汇总','Issues'),'List')}${B('events:'+t.id,T('上报记录','Reports'),'ReportClock')}</div>`;
 }
@@ -178,10 +180,9 @@ async function mountLibraryReports(){
  const request=reportRequest={serial:viewSerial,actor};
  const active=()=>request===reportRequest&&request.serial===viewSerial&&request.actor===actor&&canSeeReports();
  try{
-  const {items}=await api('reports?view=products');
+  const {items}=await api('reports?view=catalog');
   if(!active())return;
-  reportTotals=new Map(items.map(({product,...totals})=>[product,totals]));
-  reportFailed=false;reportExpiry=Date.now()+30000;
+  updateReportStats(items);
  }catch{
   if(!active())return;
   reportFailed=true;reportExpiry=Date.now()+10000;
@@ -307,7 +308,12 @@ const check=(k,title,yes=false)=>`<label class="check"><input type="checkbox" na
 const pair=(x,y)=>'<div class="two">'+x+y+'</div>';
 const intro=t=>'<div class="row">'+stamp(t)+'<b class="clip">'+text(t.name)+'</b></div>';
 const need=(ok,why)=>{if(!ok)throw Error(why)};
-const versionNo=s=>{const v=s.replace(/^v(?=\d)/i,'');need(/^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,42}$/.test(v),T('请填写有效版本号','Invalid version'));return v};
+const versionNo=s=>{
+ const v=s.replace(/^v(?=\d)/i,'');
+ need(v.length<=43,T('版本号最多 43 个字符','Version must be 43 characters or fewer'));
+ need(/^[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,42}$/.test(v),T('请填写有效版本号','Invalid version'));
+ return v;
+};
 
 
 function firstLibraryUse(){
@@ -520,9 +526,10 @@ function act(value){
   reportExpiry=0;return mountLibraryReports();
  case 'summary':case 'events':case 'product':{
   const item=tool(v);
-  if(!onLibraryPage()||!item||!reportTotals||reportFailed)return;
+  if(!onLibraryPage()||!item)return;
+  if(cmd==='product')return copy(item.id);
+  if(!reportTotals||reportFailed)return;
   const product=productFor(item);
-  if(cmd==='product')return copy(product);
   return openReportCenter(product,cmd==='events'?'events':'groups');
  }
  case 'reload':return retryLibrary();
@@ -578,7 +585,8 @@ document.addEventListener('keydown',ev=>{
 });
 mode=get('library.mode')==='list'?'list':'grid';
 return {load,refresh,isReady:()=>ready,view,act,sidebar,hits,appendReport,forProject,backupPanel,storage,
- reportProductName,mountLibraryReports,resetLibraryReports,
+ reportProductName,mountLibraryReports,resetLibraryReports,updateReportStats,
+ reportTools:()=>canSeeReports()?tools.map(({id,name})=>({id,name})):[],
  taskTools:()=>ready?tools.map(({id,name,next,links})=>({id,name,next,links})):[],
  home:()=>openTool(),state:()=>({current,section,filter,scope,search}),
  restoreState(s){

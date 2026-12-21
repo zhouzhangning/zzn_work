@@ -1,12 +1,36 @@
 // Report data only lives in the mounted administrator view. Fetch details on demand.
 const reportUI = (() => {
   const url = 'https://zznw.pages.dev/ingest/v1/reports';
-  const pageSize = 8;
   let product = '', events = false, generation = 0;
+  let saved = {};
+
+  const post = (op, body) => api('reports/' + op, 'POST', JSON.stringify(body));
+  function query(q) {
+    q = q.trim().slice(0,160);
+    const term = q.toLowerCase();
+    const matches = q ? libUI.reportTools().filter(t => t.name.toLowerCase().includes(term))
+      .slice(0,150).map(t => t.id) : [];
+    return {q, matches};
+  }
+
+  async function hits(q) {
+    if (!actor || !canUse(9) || reviewing || !q.trim()) return '';
+    const owner = actor, serial = viewSerial;
+    const {items} = await post('page', {...query(q), quick:true});
+    if (serial !== viewSerial || owner !== actor || !canUse(9) || reviewing) return '';
+    return items.map(g => B('reportHit:'+g.id, '<span class="clip grow">' +
+      E([reportProductName(g.product,g.tool), g.code, g.message].join(' · ')) + '</span>' +
+      grey(L('问题报告','Issue')), 'Inbox','pick')).join('');
+  }
+
+  function openHit(id) {
+    if (allowed()) $('reportInbox')?.dispatchEvent(new CustomEvent('report-hit',{detail:id}));
+  }
 
   function select(value = '', mode = 'groups') {
     product = value;
     events = mode === 'events';
+    saved = {};
   }
 
   function reset() {
@@ -47,10 +71,11 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
           <span class="small" id="riCopy" role="status"></span>
         </div>
         <pre id="riJSON"></pre>
-        <p class="note">${L('按 product 识别项目，相同版本、模块和错误码合并计数。字段均为文本，module 和 detail 可省略。每份最多 8 KiB，请先移除个人信息、密码与凭据。','Set product to the project ID. Reports with matching versions, modules and codes are grouped. All fields are text. The module and detail fields are optional. Limit each report to 8 KiB and remove personal data and credentials.')}</p>
+        <p class="note">${L('相同 product、version、module 和 code 合并计数。version 最多 43 个字符，product、module、code 各 64 个，message 320 个，detail 2048 个。module 和 detail 可省略。','Issues are grouped by product, version, module and code. Limits are 43 characters for version, 64 for product, module and code, 320 for message and 2048 for detail. Module and detail are optional.')}</p>
       </div>
       <p id="riStatus" class="small" role="alert"></p>
       <div id="riProjects"></div>
+      <p id="riCapacity" class="small"></p>
       <div class="ri-toolbar">
         <div class="ri-tabs">
           <button type="button" data-ri="groups">${I('List')}${L('问题汇总','Issues')}</button>
@@ -60,7 +85,12 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
           </button>
         </div>
         <select id="riProduct" aria-label="${L('选择项目','Select project')}" hidden></select>
-        <label class="ri-search">${I('Search',16)}<input id="riSearch" type="search" autocomplete="off" placeholder="${L('搜索问题、错误码、项目','Search issues, codes, projects')}" aria-label="${L('搜索问题','Search issues')}"></label>
+        <select id="riFilter" aria-label="${L('处理状态','Status')}">
+          <option value="all">${L('全部状态','All statuses')}</option>
+          <option value="open">${L('未处理','Open')}</option>
+          <option value="resolved">${L('已处理','Resolved')}</option>
+        </select>
+        <label class="ri-search">${I('Search',16)}<input id="riSearch" type="search" maxlength="160" autocomplete="off" placeholder="${L('搜索问题、错误码、项目','Search issues, codes, projects')}" aria-label="${L('搜索问题','Search issues')}"></label>
       </div>
       <p id="riHint" class="small" hidden>${L('仅显示保留的上报明细，每个问题最多 5 条。','Only retained reports are shown, up to five per issue.')}</p>
       <div id="riPanes">
@@ -80,13 +110,16 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
     const hint = $('riHint'), picker = $('riProduct'), status = $('riStatus'), refresh = $('riRefresh');
     const retention = L('近 30 天最多保留 150 个问题，每个问题最多保留最近 5 条明细。','Up to 150 issues from the last 30 days, with up to five recent reports per issue.');
     const waiting = `<div class="ri-empty" role="status">${L('读取中…','Loading…')}</div>`;
-    let groups = [], history = null, products = new Map(), visible = [];
-    let selected = null, page = 0, sort = 'last', ascending = false, detailRequest = 0;
-    let busy = false, failed = false;
+    const filter = $('riFilter');
+    search.value = saved.q || '';
+    filter.value = saved.state || 'all';
+    let products = new Map(), visible = [], total = 0, pageSize;
+    let {page = 0, sort = 'last', asc: ascending = false} = saved;
+    let busy = false, failed = false, saving = false, selected = null, serial = 0, timer;
 
     function example() {
       $('riJSON').textContent = JSON.stringify({
-        product: product || 'example-app', version: '1.0.0', code: 'REQUEST_TIMEOUT',
+        product: products.get(product)?.tool || product || 'example-app', version: '1.0.0', code: 'REQUEST_TIMEOUT',
         message: L('请求超时','Request timed out'), module: 'network', detail: 'Timeout · 3000 ms',
       }, null, 2);
     }
@@ -115,7 +148,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
     copier($('riSample'), () => $('riJSON').textContent);
     copier(credential, () => api('reports/key', 'POST', '{}'));
 
-    const name = value => value ? reportProductName(value) : L('全部项目','All projects');
+    const name = value => value ? reportProductName(value,products.get(value)?.tool) : L('全部项目','All projects');
     const glyph = value => {
       const index = products.get(value)?.index || 0;
       return `<span class="ri-glyph ri-color-${index % 4}">${I(['Boxes','ScanLine','CodeXml','Layers'][index % 4],16)}</span>`;
@@ -127,7 +160,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
       $('riProjects').innerHTML = cards.map(value => {
         const { issues, count, index } = products.get(value);
         return `<button type="button" data-ri="project" data-index="${index}" class="ri-project" ${pressed(value === product)} title="${E(value || name(value))}">
-          ${glyph(value)}<span><b>${E(name(value))}</b><small>${L(issues + ' 个问题',issues + (issues === 1 ? ' issue' : ' issues'))} · ${L(count + ' 次上报',count + (count === 1 ? ' report' : ' reports'))}</small></span>
+          ${glyph(value)}<span><b>${E(name(value))}</b><small>${products.get(value).pending ? L('待关联 · ','Unlinked · ') : ''}${L(issues + ' 个问题',issues + (issues === 1 ? ' issue' : ' issues'))} · ${L(count + ' 次上报',count + (count === 1 ? ' report' : ' reports'))}</small></span>
           ${value === product ? I('Check',15) : ''}
         </button>`;
       }).join('');
@@ -137,9 +170,8 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
       example();
     }
     function choose(index) {
-      if (!active() || busy) return;
+      if (!active() || saving) return;
       product = [...products.keys()][index] || '';
-      search.value = '';
       drawProducts();
       restart();
     }
@@ -149,7 +181,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
       const value = new Date(Number(at) + 8 * 3600000).toISOString();
       return value.slice(5, precise ? 19 : 16).replace('-','/').replace('T',' ');
     };
-    const badge = version => `<span class="ri-version">${E(/^v/i.test(version) ? version : 'v' + version)}</span>`;
+    const badge = version => `<span class="ri-version" title="${E(version)}">${E(/^v/i.test(version) ? version : 'v' + version)}</span>`;
     const projectLabel = value => `<span class="ri-name" title="${E(value)}">${glyph(value)}<bdi>${E(name(value))}</bdi></span>`;
 
     function order(field, title) {
@@ -169,7 +201,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
     function line({ group: g, event, at }, index, max) {
       const activeRow = selected?.group.id === g.id && selected.event?.eventId === event?.eventId;
       const main = `<span class="ri-main">
-        <b>${E(event?.message ?? g.message)}</b>
+        <b>${g.resolved ? '<span class="ri-done">'+L('已处理','Resolved')+'</span>' : ''}${E(event?.message ?? g.message)}</b>
         <small class="ri-desk">${E([g.code,g.module].filter(Boolean).join(' · '))}</small>
         <small class="ri-mini">${E([product ? '' : name(g.product),g.code,event ? '' : g.version].filter(Boolean).join(' · '))}</small>
       </span>`;
@@ -199,26 +231,18 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
         list.innerHTML = `<div role="alert" class="ri-empty">${L('未能获取最新报告。','Unable to load reports.')} <button type="button" class="btn" data-ri="refresh">${L('重试','Retry')}</button></div>`;
         return;
       }
-      const term = search.value.trim().toLowerCase();
-      const own = groups.filter(g => !product || g.product === product);
-      const max = Math.max(1,...own.map(g => g.count));
-      const rows = events ? history : groups.map(group => ({group, at: group.lastAt}));
-      const filtered = rows.filter(({group: g,event}) => (!product || product === g.product) &&
-        (!term || [event?.message ?? g.message,g.code,g.module,g.version,g.product,name(g.product)]
-          .some(value => value?.toLowerCase().includes(term))));
-      filtered.sort((a,b) => (ascending ? -1 : 1) * ((sort === 'count' && b.group.count - a.group.count) || b.at - a.at));
-      const pages = Math.ceil(filtered.length / pageSize);
-      page = Math.max(0,Math.min(page,pages - 1));
-      visible = filtered.slice(page * pageSize, (page + 1) * pageSize);
+      const term = search.value.trim() || filter.value !== 'all';
+      const max = Math.max(1,...visible.map(r=>r.group.count));
+      const pages = Math.ceil(total/pageSize);
       if (!visible.length) {
         list.innerHTML = `<div class="ri-empty">${I('Inbox',24)}
           <b>${term ? L('没有找到匹配的问题','No matching issues') : L('暂未收到问题报告','No reports yet')}</b>
-          <button type="button" class="btn" data-ri="${term ? 'clear' : 'setup'}">${term ? L('清空搜索','Clear search') : L('API 接入','API setup')}</button>
+          <button type="button" class="btn" data-ri="${term ? 'clear' : 'setup'}">${term ? L('清空筛选','Reset filters') : L('API 接入','API setup')}</button>
         </div>`;
         return;
       }
       const foot = pages <= 1 ? '' : `<div class="apart ri-footer">
-        <span>${L('共 ' + filtered.length + ' 条记录',filtered.length + ' results')}</span>
+        <span>${L('共 ' + total + ' 条记录',total + ' results')}</span>
         <div class="row"><button type="button" class="ri-icon" data-ri="prev" aria-label="${L('上一页','Previous page')}" ${page ? '' : 'disabled'}>${I('ChevronLeft')}</button>
           <span>${page+1} / ${pages}</span>
           <button type="button" class="ri-icon" data-ri="next" aria-label="${L('下一页','Next page')}" ${page+1 < pages ? '' : 'disabled'}>${I('ChevronRight')}</button>
@@ -246,92 +270,167 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
         <p class="small ri-note">${legacy ? L('旧版仅保留最后一条样本，之前的上报没有明细。','Earlier versions kept only the last sample.') + ' ' : ''}${retention} · UTC+8</p>`;
     }
 
-    async function open(row) {
-      const request = ++detailRequest;
-      selected = row;
+    function binding(g) {
+      const entry = products.get(g.product);
+      const current = entry.tool || '', tools = libUI.reportTools();
+      const raw = `<div class="ri-summary"><span>product</span><code>${E(g.product)}</code></div>`;
+      if (!current && !entry.pending) return raw;
+      if (!tools.length) return raw + '<p class="small">'+L('工具库暂无可关联的工具。','No tools are available to link.')+'</p>';
+      const pending = entry.pending ? L('待关联','Unlinked') : L('已关联','Linked');
+      const unknown = current && entry.pending ? `<option value="${E(current)}" selected>${E(current)}</option>` : '';
+      return raw + `<div class="ri-binding">
+        <label for="riTool">${pending}</label>
+        <select id="riTool" aria-label="${L('关联工具','Link tool')}">
+          <option value="">${current ? L('解除关联','Unlink') : L('选择工具','Select tool')}</option>${unknown}
+          ${tools.map(t => `<option value="${E(t.id)}" ${current===t.id?'selected':''}>${E(t.name)} · ${E(t.id)}</option>`).join('')}
+        </select>
+        <button class="btn" type="button" data-ri="bind" disabled>${L('确认','Confirm')}</button>
+      </div>`;
+    }
+    function showDetail(data, target, moveFocus) {
+      const g = data.group;
+      const event = data.samples.find(s => s.eventId === target);
+      selected = {group:g, event};
       drawList();
-      const g = row.group;
-      detail.innerHTML = `<div class="apart ri-detail-title"><h2>${E(row.event?.message ?? g.message)}</h2>${close('close',L('关闭详情','Close details'))}</div>
+      detail.innerHTML = `<div class="apart ri-detail-title"><h2>${E(event?.message ?? g.message)}</h2>${close('close',L('关闭详情','Close details'))}</div>
         <div class="ri-summary">${projectLabel(g.product)}${badge(g.version)}<span>${E(g.module)}</span></div>
         <div class="ri-summary"><code>${E(g.code)}</code><small>${L('首次上报','First seen')}　${date(g.firstAt)}</small></div>
-        <div id="riTimeline">${waiting}</div>`;
-      detail.querySelector('[data-ri="close"]').focus({preventScroll:true});
-      detail.scrollIntoView({block:'nearest'});
-      try {
-        const { items } = await api('reports?id=' + encodeURIComponent(g.id));
-        if (active() && request === detailRequest) drawTimeline(items,row.event?.eventId);
-      } catch {
-        if (!active() || request !== detailRequest) return;
-        $('riTimeline').innerHTML = `<div class="ri-empty" role="alert">${L('未能加载上报记录。','Could not load reports.')}<button type="button" class="btn" data-ri="retry">${L('重试','Retry')}</button></div>`;
+        <div class="ri-summary">
+          <b>${g.resolved ? L('已处理','Resolved') : L('未处理','Open')}</b>
+          <button type="button" class="btn" data-ri="resolve">${g.resolved ? L('重新打开','Reopen') : L('标记已处理','Resolve')}</button>
+          <small>${L('再次上报自动重开','Reopens on recurrence')}</small>
+        </div>
+        ${binding(g)}
+        <div id="riTimeline"></div>`;
+      const select = $('riTool');
+      if (select) select.onchange = () => {
+        detail.querySelector('[data-ri="bind"]').disabled = select.value === (products.get(g.product).tool || '');
+      };
+      drawTimeline(data.samples,target);
+      if (moveFocus) {
+        detail.querySelector('[data-ri="close"]').focus({preventScroll:true});
+        detail.scrollIntoView({block:'nearest'});
       }
     }
 
-    function dismiss() {
-      selected = null;
-      detailRequest++;
-      drawList();
-    }
     function closeDetail() {
       const index = visible.findIndex(row => row.group.id === selected.group.id &&
         row.event?.eventId === selected.event?.eventId);
-      dismiss();
-      list.querySelectorAll('.ri-item')[index]?.focus();
+      selected = null;
+      saved.focus = saved.target = '';
+      drawList();
+      list.querySelectorAll('.ri-item')[Math.max(0,index)]?.focus();
     }
     function restart() {
       page = 0;
       sort = 'last';
       ascending = false;
-      dismiss();
+      load();
     }
 
-    async function load(reload = true) {
-      if (!active() || busy) return;
+    function updateProducts(rows) {
+      libUI.updateReportStats(rows);
+      const ids = new Set(libUI.reportTools().map(t=>t.id));
+      const all = {index:0, issues:0, count:0};
+      products = new Map([['',all]]);
+      for (const r of rows) {
+        products.set(r.product,{...r,index:products.size,issues:r.groups,pending:!ids.has(r.tool || r.product)});
+        all.issues += r.groups;
+        all.count += r.count;
+      }
+      if (!products.has(product)) products.set(product,{index:products.size, issues:0, count:0});
+      const last = rows.length ? L(' · 最近上报 ',' · Last report ') + date(rows[0].lastAt) + ' UTC+8' : '';
+      $('riCapacity').textContent = L('全站共用 '+all.issues+'/150 个问题 · 每组最近 5 条，最长 30 天 · 满额时先移除最久未更新的问题',
+        all.issues+'/150 issues across all products · Up to 5 samples per issue for 30 days · Least recently updated removed first at capacity') + last;
+      drawProducts();
+    }
+
+    async function load(focus = '', target = '', moveFocus = false) {
+      if (!active() || saving) return;
+      clearTimeout(timer);
+      const request = ++serial;
       busy = refresh.disabled = picker.disabled = true;
       failed = false;
-      dismiss();
+      selected = null;
+      saved = {q:search.value, state:filter.value, page, sort, asc:ascending, focus, target};
+      drawList();
       try {
-        if (reload) {
-          const data = await api('reports?view=summary');
-          if (!active()) return;
-          groups = data.items;
-          history = null;
-          status.textContent = data.configured ? '' : L('尚未配置上报密钥。','The upload key is not configured.');
-          credential.disabled = !data.configured;
-          products = new Map([['',{index:0, issues:0, count:0}]]);
-          function ensure(key) {
-            if (!products.has(key)) products.set(key,{index:products.size, issues:0, count:0});
-            return products.get(key);
+        const data = await post('page',{...query(saved.q), state:saved.state, product,
+          mode:events?'events':'groups', page, sort, asc:ascending, focus});
+        if (!active() || request !== serial) return;
+        status.textContent = data.configured ? '' : L('尚未配置上报密钥。','The upload key is not configured.');
+        credential.disabled = !data.configured;
+        updateProducts(data.products);
+        page = saved.page = data.page;
+        pageSize = data.limit;
+        total = data.total;
+        visible = data.items.map(group => ({group, at:group.at,
+          event:events ? {message:group.message, eventId:group.id+':'+group.sample} : null}));
+        busy = false;
+        if (data.group) showDetail(data,target,moveFocus);
+        else {
+          if (focus) {
+            status.textContent = L('该问题已过期或移除。','This issue expired or was removed.');
+            saved.focus = saved.target = '';
           }
-          for (const g of groups) {
-            for (const key of ['',g.product]) {
-              const stats = ensure(key);
-              stats.issues++;
-              stats.count += g.count;
-            }
-          }
-          ensure(product);
-          drawProducts();
-        }
-        if (events && !history) {
-          const { items } = await api('reports?view=events');
-          if (!active()) return;
-          const byId = new Map(groups.map(g => [g.id,g]));
-          history = items.filter(e => byId.has(e.id)).map(event => ({group:byId.get(event.id), event, at:event.at}));
-        }
-      } catch {
-        failed = true;
-      } finally {
-        if (active()) {
-          busy = refresh.disabled = picker.disabled = false;
           drawList();
         }
+      } catch {
+        if (!active() || request !== serial) return;
+        failed = true;
+        busy = false;
+        selected = null;
+        $('riCapacity').textContent = '';
+        $('riProjects').replaceChildren();
+        picker.hidden = true;
+        drawList();
+      } finally {
+        if (active() && request === serial) refresh.disabled = picker.disabled = false;
       }
     }
 
-    search.oninput = () => {
+    async function change(op) {
+      if (!selected || saving) return;
+      const {id,seq,resolved,product:key} = selected.group;
+      const previous = products.get(key).tool || '';
+      const body = op === 'bind' ? {product:key,previous,tool:$('riTool').value} : {id,seq,resolved:!resolved};
+      saving = root.inert = true;
+      let error = '';
+      try {
+        await post(op,body);
+        if (active() && op === 'bind') resetLibraryReports();
+      } catch (e) {
+        error = e.message;
+      } finally {
+        saving = root.inert = false;
+      }
       if (!active()) return;
+      const keep = error || op === 'bind' || filter.value === 'all';
+      await load(keep ? id : '', keep ? saved.target : '');
+      if (error && active()) status.textContent = error;
+    }
+
+    root.addEventListener('report-hit', e => {
+      if (!active() || saving) return;
+      select();
+      filter.value = 'all';
+      search.value = '';
       page = 0;
-      dismiss();
+      sort = 'last';
+      ascending = false;
+      load(e.detail,'',true);
+    });
+    filter.onchange = restart;
+    search.oninput = () => {
+      if (!active() || saving) return;
+      page = 0;
+      saved = {q:search.value, state:filter.value, page, sort, asc:ascending};
+      clearTimeout(timer);
+      serial++;
+      selected = null;
+      busy = true;
+      drawList();
+      timer = setTimeout(() => load(),180);
     };
     root.onkeydown = e => {
       if (active() && selected && e.key === 'Escape') {
@@ -356,22 +455,19 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
       }
       if (action === 'groups' || action === 'events') {
         events = action === 'events';
-        if (!busy && (failed || (events && !history))) {
-          page = 0;
-          ascending = false;
-          sort = 'last';
-          load(failed);
-        } else restart();
+        restart();
         return;
       }
-      if (busy) return;
+      if (busy || saving) return;
       switch (action) {
-        case 'refresh': load(); break;
+        case 'refresh': load(saved.focus,saved.target); break;
         case 'project': choose(index); break;
-        case 'issue': open(visible[index]); break;
-        case 'retry': open(selected); break;
+        case 'issue': load(visible[index].group.id,visible[index].event?.eventId,true); break;
+        case 'resolve': change('status'); break;
+        case 'bind': change('bind'); break;
         case 'close': closeDetail(); break;
         case 'clear':
+          filter.value = 'all';
           search.value = '';
           search.focus();
           restart();
@@ -381,19 +477,18 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
           ascending = sort === action ? !ascending : false;
           sort = action;
           page = 0;
-          dismiss();
-          list.querySelector(`[data-ri="${action}"]`)?.focus();
+          load().then(()=>active() && list.querySelector(`[data-ri="${action}"]`)?.focus());
           break;
         case 'prev':
         case 'next':
           page += action === 'next' ? 1 : -1;
-          dismiss();
-          list.querySelector('.ri-item')?.focus();
+          load().then(()=>active() && list.querySelector('.ri-item')?.focus());
           break;
       }
     };
-    load();
+    // A global search hit can supply a new focus immediately after navigation.
+    queueMicrotask(() => { if (!serial) load(saved.focus,saved.target); });
   }
 
-  return { render, mount, select, reset };
+  return { render, mount, select, reset, hits, openHit };
 })();

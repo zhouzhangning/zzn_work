@@ -25,10 +25,10 @@ async function app(t, token) {
     });
     assert.equal(res.status, 303);
     const Cookie = res.headers.get('set-cookie').split(';')[0];
-    return (path = '', headers = {}, method = path === '/key' ? 'POST' : 'GET') => server.fetch('/api/reports' + path, {
+    return (path = '', headers = {}, method = path === '/key' ? 'POST' : 'GET', body = {}) => server.fetch('/api/reports' + path, {
       method,
       headers: { Cookie, Origin: url.origin, 'X-Orbit': 'personal-v1', 'X-Orbit-Account': 'u0', ...headers },
-      ...(method === 'POST' && { body: '{}' }),
+      ...(method === 'POST' && { body: JSON.stringify(body) }),
     });
   };
   return { server, post, login, key };
@@ -41,7 +41,7 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
   assert.equal((await post(report, { Authorization: '' })).status, 401);
   assert.equal((await post(report, { Authorization: 'Bearer ' + key })).status, 401);
   const unknown = '?id=' + crypto.randomUUID();
-  for (const path of ['', '/key', '?view=products', '?view=summary', '?view=events', unknown]) {
+  for (const path of ['', '/key','/bind','/page','/status','?view=catalog', '?view=products', '?view=summary', '?view=events', unknown]) {
     assert.equal((await server.fetch('/api/reports' + path, { headers: { Authorization: 'Bearer ' + token } })).status, 401);
   }
   assert.equal((await post(report, { 'Content-Type': 'text/plain' })).status, 415);
@@ -101,6 +101,23 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
   assert.deepEqual(await history.json(), {
     items: [{ ...items[0], detail: row.detail }, { ...items[1], detail: '' }],
   });
+  const request = (path,body,headers={}) => owner(path,{'Content-Type':'application/json',...headers},'POST',body);
+  for (const path of ['/page','/bind','/status']) {
+    assert.equal((await owner(path)).status,405);
+    assert.equal((await request(path,{}, {'X-Orbit-Account':'u1'})).status,401);
+    assert.equal((await request(path,{}, {Origin:'https://example.org'})).status,403);
+  }
+  const page = await (await request('/page',{mode:'events',focus:row.id})).json();
+  assert.equal(page.total,2);
+  assert.equal(page.configured,true);
+  assert.equal(page.group.count,2);
+  assert.equal(page.samples[0].eventId,items[0].eventId);
+  assert.equal((await request('/status',{id:row.id,seq:page.group.seq,resolved:true})).status,200);
+  assert.equal((await request('/bind',{product:row.product,previous:'',tool:'a1'})).status,200);
+  assert.equal((await (await owner('?view=catalog')).json()).items[0].tool,'a1');
+  const resolved = await (await request('/page',{q:'new name',matches:['a1'],state:'resolved'})).json();
+  assert.equal(resolved.total,1);
+  assert.equal(resolved.items[0].id,row.id);
 });
 
 test('missing upload key disables ingestion without blocking existing workspace login', async t => {

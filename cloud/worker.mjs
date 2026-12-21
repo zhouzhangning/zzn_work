@@ -429,7 +429,7 @@ async function handle(request, env, trace) {
       trace.path = path;
       if (method === 'GET' && url.searchParams.get('export') === '1') trace.verb = 'export';
     }
-    if (path === '/api/reports' || path === '/api/reports/key') {
+    if (path === '/api/reports' || path.startsWith('/api/reports/')) {
       if (expected !== uid) return locked(401);
       if (uid !== 'u0') return locked(403);
       const key = reportKey(env);
@@ -437,10 +437,23 @@ async function handle(request, env, trace) {
         if (method !== 'POST') return locked(405);
         return key ? Response.json({ key }) : locked(503);
       }
+      if (path !== '/api/reports') {
+        const op = path.slice('/api/reports/'.length);
+        if (!['page','status','bind'].includes(op)) return locked(404);
+        if (method !== 'POST') return locked(405);
+        if (url.search) return locked(400);
+        trace.path = '/api/reports';
+        trace.verb = op === 'page' ? 'preview' : op === 'bind' ? 'relink' : 'edit';
+        const body = await payload(request, op === 'page' ? 12288 : 1024);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return locked(400);
+        const result = await reports(env, op, body);
+        return Response.json(op === 'page' ? { ...result, configured: !!key } : result);
+      }
       if (method !== 'GET') return locked(405);
       if (url.search) {
         if (url.search.length > 128 || [...url.searchParams].length !== 1) return locked(400);
         const params = url.searchParams;
+        if (params.get('view') === 'catalog') return Response.json(await reports(env, 'catalog'));
         if (params.get('view') === 'products') return Response.json(await reports(env, 'products'));
         if (params.get('view') === 'summary') {
           const { items } = await reports(env, 'summary');

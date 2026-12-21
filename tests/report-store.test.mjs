@@ -84,6 +84,84 @@ test('same-millisecond submissions keep stable distinct IDs and newest-first ord
   assert.deepEqual(history(id).at(-1), second);
 });
 
+test('a page sees newly arrived issues, latest counts, retained samples and pagination together', t => {
+  const {store, submit, advance} = fixture(t);
+  const page = opts => store.execute('page',opts).value;
+  const {id} = submit('A','one','first').value;
+  assert.equal(page({}).total,1);
+  for (let i=0;i<8;i++) submit('B'+i);
+  for (let i=0;i<5;i++) submit('A','one','latest'+i);
+  const {items,group,samples,products,total} = page({mode:'events',focus:id,product:'Vision'});
+  assert.equal(total,13);
+  assert.equal(items.length,8);
+  assert.equal(items[0].count,6);
+  assert.equal(group.count,6);
+  assert.equal(samples.length,5);
+  assert.equal(products[0].groups,9);
+  assert.equal(products[0].count,14);
+  assert.equal(items[5].code,'B7');
+  assert.equal(items[0].message,samples[0].message);
+  assert.equal(items[0].id+':'+items[0].sample,samples[0].eventId);
+  assert.ok(items.every(row=>!('detail' in row)));
+  assert.equal(page({mode:'events',page:1}).items.length,5);
+  assert.equal(page({mode:'events',q:'LATEST'}).total,5);
+  assert.equal(page({q:'LATEST'}).total,1);
+  assert.equal(page({product:'Other'}).total,0);
+  assert.equal(page({q:'%'}).total,0);
+  assert.equal(page({quick:true,q:'vision'}).items.length,4);
+  assert.equal(page({sort:'count',asc:true,page:10}).items[0].id,id);
+  advance(30*86400000);
+  assert.equal(page({focus:id}).group,null);
+  assert.deepEqual(page({focus:id}).samples,[]);
+  assert.equal(page({mode:'events'}).total,0);
+  for (const body of [{q:1},{q:'a'.repeat(161)},{state:'closed'},{focus:'bad'},{page:-1},{sort:'seq'},{matches:[1]}])
+    assert.equal(store.execute('page',body).status,400);
+});
+
+test('resolving a recurrence requires reading its new sequence, even at the same millisecond', t => {
+  const {store,submit} = fixture(t);
+  const {id} = submit('A').value;
+  const page = state => store.execute('page',{state,focus:id}).value;
+  const resolve = {id,seq:page('open').group.seq,resolved:true};
+  assert.equal(store.execute('status',resolve).ok,true);
+  assert.equal(page('resolved').total,1);
+  assert.equal(page('open').total,0);
+  assert.equal(store.execute('status',{...resolve,resolved:false}).ok,true);
+  assert.equal(page('open').total,1);
+  store.execute('status',resolve);
+  submit('A');
+  assert.equal(store.execute('status',resolve).status,409);
+  assert.equal(page('open').group.resolved,0);
+  assert.equal(page('resolved').total,0);
+  assert.equal(store.execute('status',{...resolve,resolved:1}).status,400);
+});
+
+test('historical tool bindings are explicit, durable and reject stale reassignments', t => {
+  const {store,storage,submit} = fixture(t);
+  submit('A');
+  const bind = {product:'Vision',tool:'t1',previous:''};
+  const find = (matches,s=store) => s.execute('page',{q:'renamed',matches}).value;
+  assert.equal(find(['t1']).total,0);
+  assert.equal(store.execute('bind',bind).ok,true);
+  assert.equal(find(['t1'],new Reports({storage})).total,1);
+  assert.equal(store.execute('bind',{...bind,tool:'t2'}).status,409);
+  assert.equal(find(['t2']).total,0);
+  assert.equal(store.execute('catalog').value.items[0].tool,'t1');
+  assert.equal(store.execute('bind',{...bind,previous:'t1',tool:''}).ok,true);
+  assert.equal(find(['t1']).total,0);
+  assert.equal(store.execute('bind',{...bind,tool:'a:b'}).status,400);
+});
+
+test('report version accepts the tool library limit including build suffixes', t => {
+  const {store} = fixture(t);
+  const send = version => store.execute('submit',{source:'a',body:{product:'A',version,code:'B',message:'C'}});
+  for (const version of ['1'.repeat(32),'1'.repeat(33),'1'.repeat(43),'2026.12.21-rc.1+build.ef291013e2b5'])
+    assert.equal(send(version).ok,true);
+  const rejected = send('1'.repeat(44));
+  assert.equal(rejected.status,422);
+  assert.match(rejected.error,/version.*43/);
+});
+
 test('a failed update rolls back the archived sample, group and quota together', (t) => {
   const { db, submit, events, list } = fixture(t);
   submit('A');
