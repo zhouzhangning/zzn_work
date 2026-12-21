@@ -99,15 +99,15 @@ const now = () =>
   new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const ic = { scan: ScanLine, layers: Layers3, book: BookOpen, lock: Lock, file: FileText };
 import { AccessPanel, RightsDialog } from './access.jsx';
-import { expired, rightsOf, features, levels, options } from '../permissions.mjs';
+import { expired, rightsOf, features, levels, enabledOptions } from '../permissions.mjs';
 const pages = {
   review: ['注册审核', UserRoundPlus],
   features: ['功能权限', UserRoundCog],
-  projects: ['项目空间', FolderKanban],
+  projects: ['任务空间', FolderKanban],
   feed: ['进展动态', MessagesSquare],
   week: ['团队周报', CalendarDays],
   members: ['组织与成员', UsersRound],
-  grants: ['项目授权', KeyRound],
+  grants: ['任务授权', KeyRound],
   inspect: ['权限检查', ShieldCheck],
   sync: ['钉钉同步', RefreshCw],
   audit: ['审计与操作日志', History],
@@ -329,7 +329,7 @@ function Impact({ after }) {
           ))}
         </div>
       ) : (
-        <p>当前没有成员的项目权限发生变化。</p>
+        <p>当前没有成员的任务权限发生变化。</p>
       )}
     </div>
   );
@@ -388,7 +388,7 @@ function Members() {
     <>
       <Head
         title="组织与成员"
-        hint={s.passwords ? '账号独立登录，团队项目按授权访问。' : '部门随钉钉更新，你决定谁可以登录。'}
+        hint={s.passwords ? '账号独立登录，团队任务按授权访问。' : '部门随钉钉更新，你决定谁可以登录。'}
       >
         <Btn icon={RefreshCw} onClick={() => go('sync')}>
           {s.bound ? '同步状态' : '接入钉钉'}
@@ -484,7 +484,7 @@ function Members() {
               <span>成员 / 账号</span>
               <span>所属部门</span>
               <span>组织角色</span>
-              <span>团队项目</span>
+              <span>团队任务</span>
               <span>账号状态</span>
               <span>操作</span>
             </div>
@@ -614,7 +614,7 @@ function Profile({ id }) {
           </div>
         )}
         <div className="sectionTitle">
-          <h3>团队项目 · {visible(s, id).length}</h3>
+          <h3>团队任务 · {visible(s, id).length}</h3>
           <button className="link" onClick={() => go('inspect', id)}>
             检查全部权限
           </button>
@@ -635,9 +635,9 @@ function Profile({ id }) {
         {!visible(s, id).length && (
           <Note>
             {u.left
-              ? '原项目记录保留署名。'
+              ? '原任务记录保留署名。'
               : u.status === 'active'
-                ? '此成员尚未获得项目授权。'
+                ? '此成员尚未获得任务授权。'
                 : '此账号无法登录。激活或启用时，系统按当时所在部门重新计算权限。'}
           </Note>
         )}
@@ -647,7 +647,7 @@ function Profile({ id }) {
         <span className="grow" />
         {id !== OWNER && !u.left && s.projects.length > 0 && (
           <Btn kind="primary" icon={KeyRound} onClick={() => open('grant', { id })}>
-            设置项目权限
+            设置任务权限
           </Btn>
         )}
       </div>
@@ -700,7 +700,7 @@ function Activate({ id }) {
       <div className="dmain">
         {list.length ? (
           <>
-            <p>仅列出钉钉已同步、尚未开通的成员。开通后可扫码登录，并自动获得对应部门的项目权限。</p>
+            <p>仅列出钉钉已同步、尚未开通的成员。开通后可扫码登录，并自动获得对应部门的任务权限。</p>
             <div>
               {list.map((u) => (
                 <label className="slimrow" key={u.id}>
@@ -741,7 +741,7 @@ function Activate({ id }) {
             next,
             '开通',
             ids.map((a) => titleOf(s, a)).join('、'),
-            '已允许钉钉登录，按当前项目规则计算权限',
+            '已允许钉钉登录，按当前任务规则计算权限',
           )
         }
       />
@@ -752,7 +752,7 @@ function Sync() {
   const { s, go, bridge } = useApp();
   return (
     <>
-      <Head title="钉钉同步" hint="钉钉维护部门和成员，Orbit 管理项目访问。">
+      <Head title="钉钉同步" hint="钉钉维护部门和成员，Orbit 管理任务访问。">
         <Btn icon={History} onClick={() => go('audit')}>
           操作记录
         </Btn>
@@ -872,7 +872,7 @@ function Sync() {
             [
               UserRoundPlus,
               '新员工待激活',
-              '管理员核对后才能登录。团队项目按部门和成员授权，个人项目始终独立。',
+              '管理员核对后才能登录。团队任务按部门和成员授权，个人任务始终独立。',
             ],
             [ArrowRightLeft, '调岗重算部门权限', '成员的个人授权继续生效，请在操作记录里查看变更。'],
             [
@@ -924,11 +924,11 @@ function GrantForm({ id, pid }) {
         ? '个人授权优先于部门，即使只读也可降低部门权限。'
         : '部门授权仅对已启用成员生效，多部门重叠时取最高角色。';
   return (
-    <Modal title={id && pid ? '编辑授权' : '设置项目权限'} wide>
+    <Modal title={id && pid ? '编辑授权' : '设置任务权限'} wide>
       <div className="dmain">
-        <Field title="目标项目">
+        <Field title="目标任务">
           <Select
-            label="目标项目"
+            label="目标任务"
             options={s.projects.map((v) => [v.id, v.name])}
             value={p}
             on={(v) => choose(v, t)}
@@ -978,7 +978,7 @@ function GrantForm({ id, pid }) {
             人
           </label>
         )}
-        <Field title="项目角色">
+        <Field title="任务角色">
           <div className="roleGrid">
             {(type === 'dept' ? [1, 2] : [1, 2, 3, 0]).map((v) => (
               <button
@@ -1030,10 +1030,10 @@ function Grants() {
   if (!p)
     return (
       <>
-        <Head title="项目授权" hint="仅团队项目参与授权。" />
-        <Empty text="还没有团队项目" tip="在工作台选择团队项目后新建，或从个人项目详情建立团队副本。">
+        <Head title="任务授权" hint="仅团队任务参与授权。" />
+        <Empty text="还没有团队任务" tip="在“我的任务”中选择团队任务后新建，或从个人任务详情建立团队副本。">
           <Btn kind="primary" onClick={() => go('create')}>
-            新建团队项目
+            新建团队任务
           </Btn>
         </Empty>
       </>
@@ -1042,7 +1042,7 @@ function Grants() {
     users = staff(s, pid);
   return (
     <>
-      <Head title="项目授权" hint="先选项目，再为部门或成员设置访问范围。">
+      <Head title="任务授权" hint="先选任务，再为部门或成员设置访问范围。">
         <Btn icon={ShieldCheck} onClick={() => open('matrix')}>
           权限说明
         </Btn>
@@ -1053,7 +1053,7 @@ function Grants() {
       <div className="grantLayout panel">
         <div className="projectsSide">
           <div className="treeTitle">
-            <h3>团队项目</h3>
+            <h3>团队任务</h3>
             <small>{s.projects.length}</small>
           </div>
           {s.projects.map((a) => (
@@ -1081,7 +1081,7 @@ function Grants() {
               <h2>{p.name}</h2>
               <small>{users.length} 人可见，包含你自己</small>
             </div>
-            <IconBtn i={ArrowUpRight} label="查看项目" onClick={() => open('project', { pid })} />
+            <IconBtn i={ArrowUpRight} label="查看任务" onClick={() => open('project', { pid })} />
           </div>
           <div className="tabs">
             <button className={cx(tab === 'rules' && 'tabon')} onClick={() => setTab('rules')}>
@@ -1113,7 +1113,7 @@ function Grants() {
                 </div>
               ))}
               {!rules.length && (
-                <Empty text="未分配成员可见" tip="添加授权后，指定成员才可以查看此项目。" />
+                <Empty text="未分配成员可见" tip="添加授权后，指定成员才可以查看此任务。" />
               )}
             </>
           ) : (
@@ -1134,7 +1134,7 @@ function Grants() {
               );
             })
           )}
-          <Note>这里只管理团队项目。个人项目、需求池、工具库和个人备份不参与授权。</Note>
+          <Note>这里只管理团队任务。个人任务、需求池、工具库中心和个人备份不参与授权。</Note>
         </div>
       </div>
     </>
@@ -1146,7 +1146,7 @@ function Inspect() {
     u = person(s, id);
   return (
     <>
-      <Head title="权限检查" hint="按成员核对功能、额外操作和团队项目的最终权限。">
+      <Head title="权限检查" hint="按成员核对功能、额外操作和团队任务的最终权限。">
         <Btn icon={ShieldCheck} onClick={() => open('matrix')}>
           权限说明
         </Btn>
@@ -1177,13 +1177,13 @@ function Inspect() {
             : <><div className="ar-chips">
               {features.filter(([k])=>rightsOf(u).m[k]!=='0').map(([k,label])=>
                 <span key={k}>{label} · {levels[rightsOf(u).m[k]]}</span>)}
-              {u.id===OWNER&&<span>账号与权限 · 管理</span>}
+              {u.id===OWNER&&<><span>问题报告中心 · 管理</span><span>账号与权限 · 管理</span></>}
             </div>
-            <small>额外操作　{options.filter((_,i)=>rightsOf(u).extra[i]==='1').join('、')||'未开启'}</small></>}
+            <small>额外操作　{enabledOptions(rightsOf(u)).join('、')||'未开启'}</small></>}
         </div>
         <div className="sectionTitle">
           <h3>
-            可见 {visible(s, id).length} / {s.projects.length} 个团队项目
+            可见 {visible(s, id).length} / {s.projects.length} 个团队任务
           </h3>
         </div>
         {s.projects.map((p) => {
@@ -1214,7 +1214,7 @@ function Inspect() {
           );
         })}
         <Note>
-          停用账号和待激活账号无法访问。启用后先匹配个人规则，再取所有适用部门的最高权限。没有授权的项目不可见。
+          停用账号和待激活账号无法访问。启用后先匹配个人规则，再取所有适用部门的最高权限。没有授权的任务不可见。
         </Note>
       </div>
     </>
@@ -1224,15 +1224,15 @@ function Matrix() {
   const data = [
     ['查看共享内容', 1],
     ['写进展、回复、改本人进展', 2],
-    ['编辑项目与其他成员的进展', 3],
-    ['管理团队项目权限', 4],
+    ['编辑任务与其他成员的进展', 3],
+    ['管理团队任务权限', 4],
     ['同步组织与开通账号', 4],
-    ['创建团队项目', 4],
+    ['创建团队任务', 4],
   ];
   return (
     <Modal title="团队权限说明" wide>
       <div className="dmain">
-        <Note>组织只有一名管理员。其他人可在不同项目中担任不同角色，部门负责人不会自动成为管理员。</Note>
+        <Note>组织只有一名管理员。其他人可在不同任务中担任不同角色，部门负责人不会自动成为管理员。</Note>
         <div className="matwrap">
           <table>
             <thead>
@@ -1261,7 +1261,7 @@ function Matrix() {
             </tbody>
           </table>
         </div>
-        <p>个人项目与此表独立。个人禁止可阻止部门继承。已停用、待激活或未授权的账号不能读取项目。</p>
+        <p>个人任务与此表独立。个人禁止可阻止部门继承。已停用、待激活或未授权的账号不能读取任务。</p>
       </div>
     </Modal>
   );
@@ -1320,7 +1320,7 @@ function Share({ pid }) {
         </div>
         <div className="pair sharechoice">
           {[
-            [1, '只读', '查看项目和进展'],
+            [1, '只读', '查看任务和进展'],
             [2, '协作者', '写进展、参与讨论'],
           ].map(([v, t, d]) => (
             <button key={v} className={cx('choice', level === v && 'chosen')} onClick={() => setLevel(v)}>
@@ -1343,7 +1343,7 @@ function Share({ pid }) {
         {decline ? (
           <Note warn>这次操作会降低已有权限，请核对上方变化。</Note>
         ) : (
-          <small>成员可查看该团队项目的资料、进展和讨论。个人项目与工具库始终独立。</small>
+          <small>成员可查看该团队任务的资料、进展和讨论。个人任务与工具库中心始终独立。</small>
         )}
       </div>
       <Footer
@@ -1562,7 +1562,7 @@ function Audit() {
           <SearchBox
             q={q}
             set={setQ}
-            placeholder={L('搜索成员、动作、项目或来源', 'Search member, action, project or source')}
+            placeholder={L('搜索成员、动作、任务或来源', 'Search member, action, task or source')}
           />
           <Select
             value={category}

@@ -17,6 +17,7 @@ import {
   features,
   levels,
   options,
+  enabledOptions,
   plans,
   durations,
   policy,
@@ -39,6 +40,8 @@ const date = (ms) =>
   });
 const term = (n) => (n ? n + ' 天' : '长期有效');
 const planTitle = (r) => plans[r.plan]?.[0] || '原有权限';
+const intentLabel = (intent) =>
+  intent === '查看项目' ? '查看任务' : intent === '项目协作' ? '任务协作' : intent;
 const change = (s, k, v) => s.slice(0, k) + v + s.slice(k + 1);
 const search = (u, q) =>
   [u.login, u.name, u.company, u.post].join(' ').toLowerCase().includes(q.trim().toLowerCase());
@@ -204,8 +207,8 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
   const result = s.projects.map((p) => ({ ...p, ...access(updated, u.id, p.id) }));
   const granted = result.filter((p) => p.level > 0);
   const selected = features.filter(([i]) => r.m[i] !== '0');
-  const actions = options.filter((_, k) => r.extra[k] === '1');
-  const diff = describe(r, applicant ? undefined : original);
+  const actions = enabledOptions(r);
+  const diff = describe(r, applicant ? undefined : original, false);
   const roleName = (n) =>
     n === -1 ? (applicant || u.publicSignup ? '不分配' : '继承部门') : roleList[n];
   const unchanged =
@@ -213,6 +216,12 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
   function update(i, l) {
     const m = change(r.m, i, l);
     set({ ...r, m, extra: [...r.extra].map((v, k) => (possible(m, k) ? v : '0')).join('') });
+  }
+  function choosePlan(plan, template) {
+    // Preserve existing archive access without granting it to new accounts.
+    const m = change(template, 7, original.m[7]);
+    const extra = possible(m, 1) ? change('000', 1, r.extra[1]) : '000';
+    set({ ...r, plan, m, extra });
   }
   async function save() {
     wait(true);
@@ -270,7 +279,7 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
       {applicant && (
         <div className="ar-note">
           <small>
-            {u.intent} · {date(u.submitted)} 申请
+            {intentLabel(u.intent)} · {date(u.submitted)} 申请
           </small>
           {u.note}
         </div>
@@ -296,7 +305,7 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
                 <button
                   key={title}
                   aria-pressed={r.plan === plan}
-                  onClick={() => set({ ...r, plan, m, extra: '000' })}
+                  onClick={() => choosePlan(plan, m)}
                 >
                   <b>
                     <Icon size={16} />
@@ -307,7 +316,7 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
               );
             })}
           </div>
-          <small>切换模板会重设功能和额外操作，保留项目选择与期限。</small>
+          <small>切换模板会重设功能和额外操作，保留任务选择与期限。</small>
           <section>
             <div className="ar-line">
               <h3>功能权限</h3>
@@ -329,15 +338,15 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
               </div>
             ))}
           </section>
-          {r.m[1] === '0' && (r.m[3] !== '0' || r.m[7] === '2') && (
-            <p className="ar-tip">未开放项目时，不能创建关联任务，周报也不会包含项目内容。</p>
+          {r.m[1] === '0' && r.m[3] !== '0' && (
+            <p className="ar-tip">“我的任务”已关闭，周报不会包含任务内容。</p>
           )}
-          {!selected.length && (
+          {!selected.length && r.m[7] === '0' && (
             <div className="ar-error">请至少开放一个功能。暂停访问请在成员详情中停用账号。</div>
           )}
           <section>
             <div className="ar-line">
-              <h3>团队项目</h3>
+              <h3>团队任务</h3>
               <small>
                 可访问 {granted.length} / {result.length}
               </small>
@@ -345,25 +354,25 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
             {(applicant || u.publicSignup) && (
               <p className="ar-tip">
                 <ShieldCheck size={16} />
-                独立账号只访问指定项目，不继承部门授权。
+                独立账号只能访问指定的团队任务，不继承部门授权。
               </p>
             )}
             {r.m[1] !== '2' && (
               <small>
                 {r.m[1] === '1'
-                  ? '“我的项目”仅允许查看，所选角色最多只读。'
-                  : '“我的项目”已关闭，项目角色不生效。'}
+                  ? '“我的任务”仅允许查看，所选角色最多只读。'
+                  : '“我的任务”已关闭，任务角色不生效。'}
               </small>
             )}
             {result.length > 6 && (
               <input
                 type="search"
                 value={q}
-                placeholder="搜索项目"
+                placeholder="搜索任务"
                 onChange={(e) => query(e.target.value)}
               />
             )}
-            {!result.length && <small>尚未建立团队项目。</small>}
+            {!result.length && <small>尚未建立团队任务。</small>}
             {result
               .filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()))
               .map((p) => (
@@ -385,19 +394,11 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
           </section>
           <section>
             <h3>额外操作</h3>
-            {options.map((t, i) => (
+            {options.map(([i, t, hint]) => (
               <label className="ar-line ar-feature" key={i}>
                 <div>
                   <b>{t}</b>
-                  <small>
-                    {
-                      [
-                        '只导出可见数据',
-                        '需同时允许使用我的任务和我的项目',
-                        '需允许使用代码工具库，包含版本验证与交付',
-                      ][i]
-                    }
-                  </small>
+                  <small>{hint}</small>
                 </div>
                 <input
                   type="checkbox"
@@ -413,7 +414,7 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
         <>
           <div className="ar-tip">
             <ShieldCheck size={17} />
-            {planTitle(r)} · {term(r.days)} · {selected.length} 项功能 · {granted.length} 个团队项目
+            {planTitle(r)} · {term(r.days)} · {selected.length} 项功能 · {granted.length} 个团队任务
           </div>
           {!applicant && expired(u) && <b>保存后将从现在开始续期。</b>}
           {!applicant && u.status !== 'active' && <b>账号未启用，以下配置在启用后生效。</b>}
@@ -427,14 +428,14 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
             ))}
           </section>
           <section>
-            <h3>团队项目</h3>
+            <h3>团队任务</h3>
             {granted.map((p) => (
               <div key={p.id} className="ar-line ar-feature">
                 {p.name}
                 <b>{roleList[p.level]}</b>
               </div>
             ))}
-            {!granted.length && <small>未分配可见团队项目。</small>}
+            {!granted.length && <small>未分配可见团队任务。</small>}
           </section>
           <section>
             <h3>额外操作</h3>
@@ -455,7 +456,7 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
               <small>权限变更后该成员需要重新登录。仅更换功能不延长有效期。</small>
             </div>
           )}
-          <small>个人数据按账号隔离。管理员身份、审批、全量恢复和审计权限不会授予普通账号。</small>
+          <small>个人数据按账号隔离。问题报告中心、注册审核、全量恢复和审计仅限管理员使用。</small>
         </>
       )}
     </Sheet>
@@ -571,7 +572,7 @@ export function AccessPanel({ ctx }) {
           </h1>
           <p>
             {review
-              ? '核对申请用途，按需开通功能与项目。'
+              ? '核对申请用途，按需开通功能与任务。'
               : '按账号设置可见范围，或选择一项功能核对实际可用成员。'}
           </p>
         </div>
@@ -626,7 +627,7 @@ export function AccessPanel({ ctx }) {
                 >
                   <Who u={item} />
                   <small>
-                    {item.intent} · {date(item.submitted)}
+                    {intentLabel(item.intent)} · {date(item.submitted)}
                   </small>
                 </button>
               ))}
@@ -650,7 +651,7 @@ export function AccessPanel({ ctx }) {
                 </div>
                 <div className="ar-note">
                   <small>
-                    {u.intent} · {date(u.submitted)} 提交
+                    {intentLabel(u.intent)} · {date(u.submitted)} 提交
                   </small>
                   {u.note}
                 </div>
@@ -659,7 +660,7 @@ export function AccessPanel({ ctx }) {
                     <h3>开通范围</h3>
                     <p className="ar-tip">
                       <ShieldCheck size={16} />
-                      默认使用{plans[config.plan][0]}模板，{term(config.days)}。项目需要单独指定。
+                      默认使用{plans[config.plan][0]}模板，{term(config.days)}。团队任务需要单独指定。
                     </p>
                     <div className="ar-actions">
                       <button className="btn redline" onClick={() => open('rejected')}>
