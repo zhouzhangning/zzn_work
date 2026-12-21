@@ -442,11 +442,14 @@ export class OrbitReader extends DurableObject {
       const prior = this.read('@discover');
       const ban = new Set(prior.map(keyTitle));
       const bannedIds = new Set(prior.map((t) => t.id));
-      for (const source of sources)
-        for (const t of this.read(source.id)) {
+      const exclude = (items) => {
+        for (const t of items) {
           ban.add(keyTitle(t));
           bannedIds.add(t.id);
         }
+      };
+      for (const source of sources) exclude(this.read(source.id));
+      for (const group of this.read('@retired')) exclude(group.items);
       const pool = new Map();
       for (const item of [...candidates, ...cache.map((t) => t.item)]) {
         if (

@@ -91,6 +91,24 @@ test('stopping keeps a slot, removal frees it and retains only referenced articl
   assert.deepEqual(reader.view().blocks, []);
 });
 
+test('discovery skips both matching IDs and matching titles from retired sources', async (t) => {
+  const { reader } = fixture(t);
+  const marked = { ...state, saved: [id(0)] };
+  reader.save({ version: 0, state: marked, updates: [feed(0)] });
+  reader.write('s0', items(1));
+  reader.save({ version: 1, state: marked, updates: [feed(0, { gone: true })] });
+  const now = Date.now();
+  reader.put('discover-limit', { fetches: Array(30).fill(now), times: {} });
+  const cache = items(3);
+  cache[0].title = 'same ID';
+  cache[1].title = ' 文章0 ';
+  reader.write('@pool', cache.map((item) => ({
+    at: now, feed: 'bair', item: { ...item, paths: [['bair', item.url]] },
+  })));
+  assert.deepEqual((await reader.discover()).items.map((item) => item.id), [id(2)]);
+  assert.deepEqual((await reader.discover()).items, []);
+});
+
 test('existing cleared feeds at capacity migrate once without losing annotations', (t) => {
   const { reader, open } = fixture(t);
   reader.save({ version: 0, state: { ...state, notes: { [id(0)]: '旧笔记' } }, updates: full() });
