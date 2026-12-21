@@ -400,7 +400,7 @@ async function handle(request, env, trace) {
   if (path.startsWith('/api/') && request.headers.get('X-Orbit') !== 'personal-v1') return locked(403);
   const expected = request.headers.get('X-Orbit-Account');
   if (path === '/api/team' && method === 'GET') {
-    const view = await org(env, 'view', { token });
+    const view = await org(env, 'view', { token, since: url.searchParams.get('since') });
     return expected && expected !== view.uid ? locked(401) : Response.json(view);
   }
   const { uid, rights } = value ? await org(env, 'session', { token }) : {};
@@ -495,6 +495,7 @@ async function handle(request, env, trace) {
       '/api/library/backups': 4,
       '/api/library/restore': 4,
     }[path];
+    if (uid !== 'u0' && url.searchParams.has('usage') && ['/api/workspace','/api/library'].includes(path)) return locked(403);
     if (module && Number(rights.m[module]) < need) return locked(403);
     if (url.searchParams.has('export') && rights.extra[0] !== '1') return locked(403);
     if (

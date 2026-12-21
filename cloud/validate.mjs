@@ -35,6 +35,7 @@ export function validateWorkspace(doc) {
     index(p.c, 6);
     text(p.goal);
     text(p.links);
+    if ('archived' in p) check(typeof p.archived === 'boolean');
     if ('owner' in p) text(p.owner);
     check(array(p.logs).length > 0);
     let previous = '';

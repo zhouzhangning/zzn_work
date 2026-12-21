@@ -43,6 +43,17 @@ function createLibrary(){
    ready=true;
   }catch{ready=false}
  }
+ async function refresh(force=false){
+  const serial=viewSerial,base=counter,owner=actor;
+  if(!mine()||!canUse(4)||loading||pendingSave||(!force&&dialog.open))return false;
+  const result=await api('library'+(ready?'?since='+base:''));
+  if(result.same||base!==counter||serial!==viewSerial||!mine()||actor!==owner||
+     !canUse(4)||pendingSave||loading||(!force&&dialog.open))return false;
+  acceptLibrary(result.workspace,result.revision,result.backedUp);
+  if(current&&!tool(current))current='';
+  ready=true;
+  return true;
+ }
  async function change(apply,message,after){
   if(!ready||pendingSave||storageError||loading)throw Error(T('请重新加载后重试','Reload before saving.'));
   const draft=structuredClone(data);
@@ -450,6 +461,7 @@ function logUpdate(t){
  };form.oninput();
 }
 function downloadLibrary(){
+ if(!ready)return tell(T('工具库未加载，无法导出。','Library unavailable. Cannot export.'));
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
  a.download='Orbit-library-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -513,7 +525,7 @@ function act(value){
   if(cmd==='product')return copy(product);
   return openReportCenter(product,cmd==='events'?'events':'groups');
  }
- case 'reload':return location.reload();
+ case 'reload':return retryLibrary();
  case 'lib':return openTool();
  case 'open':return openTool(v);
  case 'tab':return openTool(current,v);
@@ -565,7 +577,7 @@ document.addEventListener('keydown',ev=>{
  if(current)openTool();else if($('find'))act('clearSearch');
 });
 mode=get('library.mode')==='list'?'list':'grid';
-return {load,view,act,sidebar,hits,appendReport,forProject,backupPanel,storage,
+return {load,refresh,isReady:()=>ready,view,act,sidebar,hits,appendReport,forProject,backupPanel,storage,
  reportProductName,mountLibraryReports,resetLibraryReports,
  taskTools:()=>ready?tools.map(({id,name,next,links})=>({id,name,next,links})):[],
  home:()=>openTool(),state:()=>({current,section,filter,scope,search}),

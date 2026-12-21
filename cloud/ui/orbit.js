@@ -128,7 +128,8 @@ function resetReportViews() {
   reportUI.reset();
   resetLibraryReports();
 }
-function leaveAccount() {
+function leaveAccount(expired = false) {
+  recovery.prepareExit(expired);
   resetReportViews();
   tasks.book.reset();
   document.documentElement.hidden = true;
@@ -237,10 +238,10 @@ function actionAllowed(action) {
   const quick=tab!==0 || canUse(0,2);
   if(op==='page')return canUse(+id);
   if (['demo','spaces'].includes(op) && teamState.rights?.plan!==-1) return false;
-  if(['admin','syncpage','versions','share','rights','restore','snapshots','snapshot','fork'].includes(op))return false;
-  if(['print','copyreport'].includes(op))return canUse(3,2)&&extra(0);
+  if(['taskVersions','previewTask','reportHit','admin','syncpage','versions','share','rights','restore','snapshots','snapshot','fork'].includes(op))return false;
+  if(['print','copyreport','partialReport'].includes(op))return canUse(3,2)&&extra(0);
   if(['data','download'].includes(op))return extra(0);
-  if(['new','log','edit','correct','reply'].includes(op))return canUse(1,2)&&quick;
+  if(['new','log','edit','correct','reply','archive'].includes(op))return canUse(1,2)&&quick;
   if(['review','detail','scope','feed','todo','metric','locate','risk'].includes(op))return canUse(1);
   if(op==='convert')return canUse(1,2)&&canUse(2,2)&&quick;
   if(op==='ask')return canUse(2,id?1:2)&&(!!id||quick);
@@ -249,6 +250,7 @@ function actionAllowed(action) {
     if(id.startsWith('rules'))return canUse(8,id==='rulesExport'?1:2)&&(id!=='rulesExport'||extra(0));
     return ['export','part'].includes(id) && canUse(7) && extra(0);
   }
+  if(op==='retryLibrary')return canUse(4);
   if(op==='lib'){
     if(!canUse(4))return false;
     if(['backups','restore','reports','summary','events','product','retryReports'].includes(id))return false;
@@ -494,6 +496,7 @@ function validate(x) {
   for (const p of x.projects) {
     id(p.id);
     if (
+      (p.archived !== undefined && typeof p.archived !== 'boolean') ||
       (p.owner !== undefined && !str(p.owner)) ||
       !str(p.name, p.goal, p.links) ||
       !Number.isInteger(p.c) ||
@@ -775,29 +778,20 @@ function table(ps) {
   );
 }
 function projects() {
-  const all = scoped(),
-    filtered = all.filter((p) =>
-      filter === 'all'
-        ? true
-        : filter === 'live'
-          ? active(p)
-          : filter === 'due'
-            ? pending(p) && last(p).due >= today()
-            : last(p).s === +filter,
-    );
+  const filtered = scoped(filter === 'archived').filter(p=>taskMatches(p,filter));
   const board = [0, 1, 2, 3]
     .map((s) => {
       const items = filtered.filter((p) => last(p).s === s);
       return s === 3 && !items.length
         ? ''
         : `<section class="column" data-col="${s}"><div class="apart">${tag(status[s], stateColor[s])}<small>${items.length}</small></div>
- ${items.map((p) => `<button class="procard panel" draggable="${roleOf(p) >= 3}" data-id="${p.id}" style="--c:${palette[p.c]}" data-a="detail:${p.id}"><div class="row">${orb(p)}${scope === 0 ? teamTag(p) : ''}<b class="clip grow">${E(p.name)}</b>${owner(p, false)}</div><p class="note pre">${E(active(p) ? last(p).next || last(p).node : last(p).t)}</p><div class="apart small"><span class="clip">${E(last(p).node || L('未设节点', 'No milestone'))}</span><span>${short(last(p).due)}</span></div></button>`).join('')}</section>`;
+ ${items.map((p) => `<button class="procard panel" draggable="${!p.archived && roleOf(p) >= 3}" data-id="${p.id}" style="--c:${palette[p.c]}" data-a="detail:${p.id}"><div class="row">${orb(p)}${scope === 0 ? teamTag(p) : ''}<b class="clip grow">${E(p.name)}</b>${owner(p, false)}</div><p class="note pre">${E(active(p) ? last(p).next || last(p).node : last(p).t)}</p><div class="apart small"><span class="clip">${E(last(p).node || L('未设节点', 'No milestone'))}</span><span>${short(last(p).due)}</span></div></button>`).join('')}</section>`;
     })
     .join('');
   return (
     head(L('我的任务', 'My tasks'), actions()) +
     `<div class="filter apart">${seg([L('列表', 'List'), L('看板', 'Board')], projectMode, 'pm', ['List', 'Columns3'])}
- <select id="pf" aria-label="筛选任务">${[['all', L('全部任务', 'All tasks')], ['live', L('进行中的任务', 'Active tasks')], ['due', L('7 天内到期', 'Due in 7 days')], ...status.map((s, i) => [String(i), s])].map(([k, v]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` +
+ <select id="pf" aria-label="筛选任务">${[['all', L('全部任务', 'All tasks')], ['live', L('进行中的任务', 'Active tasks')], ['overdue',L('已逾期','Overdue')], ['today',L('今日到期','Due today')], ['week',L('本周到期','Due this week')], ['archived',L('已归档','Archived')], ['due', L('7 天内到期', 'Due in 7 days')], ...status.map((s, i) => [String(i), s])].map(([k, v]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` +
     (!filtered.length
       ? empty(
           L('暂无匹配任务', 'No matching tasks'),
@@ -822,7 +816,7 @@ function reportRows() {
   const end = add(week, 6),
     stop = end > today() ? today() : end;
   const parts = [[], [], []];
-  for (const p of scoped()) {
+  for (const p of scoped(true)) {
     const logs = p.logs.filter((l) => l.d <= stop),
       l = logs.at(-1);
     if (!l) continue;
@@ -841,7 +835,7 @@ function reportRows() {
         (p.team ? '[团队] ' : '') + p.name + ' · ' + status[l.s] + (p.owner ? ' · ' + p.owner : ''),
         lines,
       ]);
-    if (l.s < 2)
+    if (l.s < 2 && !p.archived)
       parts[l.s === 1 ? 1 : 2].push([
         (p.team ? '[团队] ' : '') + p.name + (p.owner ? ' · ' + p.owner : ''),
         [
@@ -871,15 +865,18 @@ function reportRows() {
 }
 function weekly() {
   const [title, dateText, ...secs] = reportRows();
+  const partial = needsLibrary();
+  const warning = partial ? '<p class="tip">'+L('周报不完整，未包含工具库动态。','Partial report. Tool updates unavailable.')+'</p>' : '';
   return (
     head(
       L('工作周报', 'Weekly report'),
-      B('copyreport', L('复制周报', 'Copy report'), 'Copy') +
-        B('print', L('导出 PDF', 'Print / PDF'), 'Printer', 'btn primary'),
+      (partial ? retryLibraryButton() : '') + (partial && !partialAcknowledged ?
+        B('partialReport', L('仅导出当前内容','Use partial report'), '', 'btn') : B('copyreport', L('复制周报', 'Copy report'), 'Copy') +
+        B('print', L('导出 PDF', 'Print / PDF'), 'Printer', 'btn primary')),
     ) +
     `<div class="reportnav apart"><div class="row period">${ico('prev', 'ChevronLeft', L('上一周', 'Previous week'))}<b>${short(week)} – ${short(add(week, 6))}</b>${week < mon(today()) ? ico('after', 'ChevronRight', L('下一周', 'Next week')) : ''}${B('now', L('本周', 'This week'), '', 'btn')}</div>
  <label style="${mine() && scope === 2 ? 'display:none' : ''}"><input type="checkbox" id="evidence" ${proofs ? 'checked' : ''}>${L('附上证据（含路径）', 'Include evidence and paths')}</label></div>
- <article class="panel reportbox"><h2>${title}${mine() ? ' · ' + scopeLabels[scope] : ''}</h2><div class="note">${dateText}</div>${secs.map(([section, items]) => `<h3>${section}</h3>${items.map(([n, lines]) => `<div class="part"><b>${E(n)}</b>${lines.map((t) => '<p class="pre">' + E(t) + '</p>').join('')}</div>`).join('') || grey(L('暂无记录', 'Nothing to report'))}`).join('')}</article>`
+ <article class="panel reportbox"><h2>${title}${mine() ? ' · ' + scopeLabels[scope] : ''}</h2><div class="note">${dateText}</div>${warning}${secs.map(([section, items]) => `<h3>${section}</h3>${items.map(([n, lines]) => `<div class="part"><b>${E(n)}</b>${lines.map((t) => '<p class="pre">' + E(t) + '</p>').join('')}</div>`).join('') || grey(L('暂无记录', 'Nothing to report'))}`).join('')}</article>`
   );
 }
 function render() {
@@ -914,6 +911,8 @@ function render() {
           B('data', L('数据与备份', 'Data & backups'), 'Database'),
         )
       : [home, projects, requestPage, weekly, libUI.view, () => '', center.view, () => '', tasks.book.view, reportUI.render][tab]();
+  if (!reviewing && [1,2,3,4,8].includes(tab) && !canUse(tab,2))
+    main.insertAdjacentHTML('afterbegin','<div class="note" style="margin-bottom:10px">'+L('仅查看 · 此账号没有编辑权限','View only · Editing is unavailable for this account')+'</div>');
   if (tab === 8 && mine() && !reviewing) tasks.book.mounted();
   if (!reviewing && tab === 9 && canUse(9)) reportUI.mount();
   if (!reviewing && tab === 4 && canUse(9)) mountLibraryReports();
@@ -937,6 +936,7 @@ function go(n) {
       '',
       location.href.split('#')[0] + (routes[n] || ''),
     );
+  partialAcknowledged = false;
   tab = n;
   filter = 'all';
   document.body.classList.remove('opened');
@@ -975,6 +975,7 @@ const select = (name, label, opts, sel) =>
 const pBy = (id) => db.projects.find((p) => p.id === id),
   reqBy = (id) => db.requests.find((r) => r.id === id);
 function finish(msg) {
+  recovery.clear();
   dialog.close();
   render();
   tell(
@@ -1017,7 +1018,7 @@ function projectForm(p, req, copy) {
       if (f.due && f.start > f.due)
         throw Error(L('节点日期不能早于计划开始。', 'Due date must be on or after the start date.'));
       const team = p ? !!p.team : !!(!req && mine() && admin() && (copy || f.kind === 'team'));
-      const id = p?.id || (team ? 'tp' + crypto.randomUUID().replaceAll('-', '') : key());
+      const id = p?.id || recovery.newId(team);
       await mutate((d) => {
         const item = p ? d.projects.find((a) => a.id === id) : { id, logs: [] };
         Object.assign(item, {
@@ -1060,6 +1061,7 @@ function projectForm(p, req, copy) {
     },
   );
   syncType();
+  recovery.watch(copy ? 'fork' : p ? 'edit' : req ? 'convert' : 'new', (copy || p || req)?.id);
 }
 function askForm(r) {
   if (!canUse(2,2)) {
@@ -1080,7 +1082,7 @@ function askForm(r) {
       const state = r?.state === 1 ? 1 : +f.state * 2;
       await mutate((d) => {
         const x = {
-          id: r?.id || key(),
+          id: r?.id || recovery.newId(false),
           project: r?.project || '',
           name: f.name,
           source: f.source,
@@ -1100,6 +1102,7 @@ function askForm(r) {
       finish(L('需求已保存', 'Request saved'));
     },
   );
+  recovery.watch('ask',r?.id);
 }
 function detail(id) {
   const p = pBy(id),
@@ -1130,6 +1133,7 @@ function detail(id) {
  ${mine() && canUse(8,2) ? tasks.rulesButton(id) : ''}
  ${canUse(4)?libUI.forProject(id):''}`
  }
+ ${taskMaintenance(p)}
  <hr><div class="section apart"><h3>${L('任务时间线', 'Task history')}</h3>${grey(p.logs.length + L(' 条记录', ' entries'))}</div>
  ${p.logs
    .map(
@@ -1212,44 +1216,9 @@ function record(p, state) {
     $('f').elements.s.disabled = true;
     $('plan').style.display = 'none';
   }
+  recovery.watch('log',p.id);
 }
 
-function search() {
-  if (tab === 9 && $('riSearch')) { $('riSearch').focus(); $('riSearch').select(); return; }
-  if (tab === 8 && $('rbFilter')) { $('rbFilter').focus(); $('rbFilter').select(); return; }
-  if (tab === 6) return center.search();
-  modal(
-    L('搜索', 'Search'),
-    `<input id="query" placeholder="${mine() && scope === 2 ? '搜索团队任务和进展…' : mine() ? L('搜索任务、守则、工具、需求、进展…', 'Search tasks, rules, tools, requests and updates…') : L('搜索任务、工具、需求、进展、文件路径…', 'Search tasks, tools, requests, updates and files…')}" autofocus><div id="hits" style="margin-top:14px"></div>`,
-  );
-  const show = () => {
-    const q = $('query').value.trim().toLowerCase();
-    $('hits').innerHTML =
-      (canUse(8)?tasks.book.hits(q):'') + (!canUse(4)||mine() && scope === 2 ? '' : libUI.hits(q)) +
-        [...scoped(), ...(mine() && scope === 2 ? [] : db.requests)]
-          .filter((x) => JSON.stringify(Object.values(x)).toLowerCase().includes(q))
-          .map((x) =>
-            B(
-              (x.logs ? 'detail:' : 'ask:') + x.id,
-              (x.logs ? orb(x) : I('Inbox')) +
-                '<span class="clip grow">' +
-                E(x.name) +
-                '</span>' +
-                grey(x.logs ? typeLabel(x) : L('需求', 'Request')),
-              '',
-              'pick',
-            ),
-          )
-          .join('') || empty(L('没有匹配项', 'No matches'));
-  };
-  const query = $('query');
-  query.oninput = show;
-  show();
-  if (mine() && canUse(8) && scope !== 2 && !reviewing && !tasks.book.dirty())
-    tasks.book.refresh().then(() => {
-      if (dialog.open && $('query') === query && query.value) show();
-    });
-}
 function legacy(obj) {
   if (!Array.isArray(obj.items)) throw Error(L('不支持的文件格式。', 'Unsupported file format.'));
   const out = blank();
@@ -1421,6 +1390,7 @@ async function handle(value) {
       document.body.classList.toggle(innerWidth <= 980 ? 'opened' : 'closed');
       return;
     case 'close':
+      recovery.clear();
       dialog.close();
       return;
     case 'theme':
@@ -1452,6 +1422,25 @@ async function handle(value) {
       return download();
     case 'restore':
       return restore();
+    case 'archive':
+      return archiveTask(p);
+    case 'taskVersions':
+      return personalVersions(p);
+    case 'previewTask':
+      return personalVersions(p,j);
+    case 'retryLibrary':
+      return retryLibrary();
+    case 'partialReport':
+      if (tab !== 3 || !needsLibrary()) return;
+      partialAcknowledged = true;
+      break;
+    case 'reportHit':
+      if (canUse(9) && !reviewing && tasks.book.canLeave()) {
+        dialog.close();
+        go(9);
+        return reportUI.openHit(id);
+      }
+      return;
     case 'snapshots':
       return snapshots();
     case 'snapshot':
@@ -1545,6 +1534,7 @@ document.addEventListener('click', async (ev) => {
   if (pendingSave || loading) return;
   const b = ev.target.closest('[data-a]');
   if (!b) return;
+  if (dialog.contains(b) && recovery.changed() && !recovery.dismiss()) return;
   if (!['menu','projectCenter'].includes(b.dataset.a)) document.body.classList.remove('opened');
   try {
     await handle(b.dataset.a);
@@ -1595,7 +1585,7 @@ document.addEventListener('drop', (ev) => {
   ev.preventDefault();
   col.classList.remove('hovered');
   const p = pBy(ev.dataTransfer.getData('text/plain'));
-  if (p && roleOf(p) >= 3 && last(p).s !== +col.dataset.col) record(p, +col.dataset.col);
+  if (p && !p.archived && roleOf(p) >= 3 && last(p).s !== +col.dataset.col) record(p, +col.dataset.col);
 });
 let nBefore = nDays();
 window.addEventListener('resize', () => {
@@ -1605,7 +1595,7 @@ window.addEventListener('resize', () => {
   }
 });
 dialog.addEventListener('cancel', (ev) => {
-  if (pendingSave) ev.preventDefault();
+  if (pendingSave || !recovery.dismiss()) ev.preventDefault();
 });
 document.documentElement.classList.toggle('dark', get('theme') === 'dark');
 let librarySession, savedScope;
@@ -1768,9 +1758,9 @@ async function api(path, method = 'GET', body = null, expected = revision) {
     );
   }
   if (!res.ok) {
-    if (res.status === 401) leaveAccount();
+    if (res.status === 401) leaveAccount(true);
     const err = await res.json().catch(() => ({}));
-    throw Error(err.error || errText(res.status));
+    throw Object.assign(Error(err.error || errText(res.status)), {status:res.status});
   }
   return res.json();
 }
@@ -1845,7 +1835,7 @@ function settings() {
       (canUse(1)||canUse(2)?B('download',L('导出可见任务和需求','Export visible workspace'),'Download'):'')+
       (canUse(7)?B('task:export',L('导出历史任务卡','Export legacy cards'),'Download'):'')+
       (canUse(8)?B('task:rulesExport',L('导出守则','Export rules'),'Download'):'')+
-      (canUse(4)?B('lib:download',L('导出工具库','Export tools'),'Download'):'')+'</div>');
+      (canUse(4)?libUI.isReady()?B('lib:download',L('导出工具库','Export tools'),'Download'):retryLibraryButton():'')+'</div>');
     return;
   }
   modal(
@@ -1854,14 +1844,15 @@ function settings() {
  <div class="tip"><b>${mine() ? (cloud ? L('个人空间 · 云端数据库', 'Personal · Cloud database') : L('个人空间 · 本机数据库', 'Personal · Local database')) : L('演示空间 · 本浏览器', 'Demo · Browser only')}</b>
  <p class="note">${mine() ? personalData().ws.projects.length : db.projects.length} ${L('个任务', 'tasks')} · ${db.requests.length} ${L('个需求', 'requests')} · ${(mine() ? personalData().ws : db).projects.flatMap((p) => p.logs).filter((l) => l.t).length} ${L('条进展', 'updates')}${mine() ? ' · v' + revision : ''}</p></div>
  <p class="note">任务与工具库分别导出。团队任务和权限保持独立。任务与工具库分别保留最近 30 次保存和最近 30 个活跃日的末次快照。</p>
- ${mine() ? tasks.backupPanel() : ''}
+ ${mine() ? '<details id="orbitUsage"><summary>'+L('查看数据占用','Storage usage')+'</summary><p id="usageData" class="pre note"></p></details>'+tasks.backupPanel() : ''}
  ${B('download', L('导出任务与需求 JSON', 'Export tasks and requests'), 'Download', 'btn primary')}
  ${mine() ? B('snapshots', L('任务与需求自动备份', 'Task snapshots'), 'Database') : ''}
  <hr><h3>${L('迁移或合并到我的空间', 'Import into My workspace')}</h3>
  <p class="note">${L('在旧看板的「我的空间 → 数据与备份」导出 JSON，然后在此选择。相同编号保留当前记录。旧版 v1 每次会创建新编号，请只导入一次。', 'Export JSON from your old personal workspace and select it here. Existing IDs are preserved. Import a v1 file only once.')}</p>
- <input id="upload" type="file" accept=".json,application/json" aria-label="JSON"><div id="importInfo"></div>${libUI.backupPanel()}</div>`,
+ <input id="upload" type="file" accept=".json,application/json" aria-label="JSON"><div id="importInfo"></div>${libUI.isReady()?libUI.backupPanel():retryLibraryButton()}</div>`,
   );
   backup = null;
+  mountUsage();
   $('upload').onchange = async (ev) => {
     const f = ev.target.files[0];
     if (!f) return;
@@ -1956,6 +1947,7 @@ function correct(id, i) {
       detail(id);
     },
   );
+  recovery.watch('correct',id,i);
 }
 async function start() {
   try {
@@ -1976,6 +1968,7 @@ async function start() {
   if (location.hash === '#rules' && mine() && !reviewing) tab = 8;
   libUI.restoreState(librarySession);
   render();
+  recovery.resume();
 }
 
 function firstUse() {
@@ -2033,8 +2026,8 @@ let scope = [0, 1, 2].includes(savedScope) ? savedScope : 1,
 const adminPage = () => tab === 5 && admin() && mine();
 const scopeLabels = [L('全部', 'All'), L('个人任务', 'Personal'), L('团队任务', 'Team')];
 const who = (id) => employee(teamState, id)?.name || '—';
-const scoped = () =>
-  mine() && scope ? db.projects.filter((p) => (scope === 2 ? !!p.team : !p.team)) : db.projects;
+const scoped = (includeArchived = false) => db.projects.filter(p =>
+  (includeArchived || !p.archived) && (!mine() || !scope || (scope === 2 ? !!p.team : !p.team)));
 const writable = () => scoped().filter((p) => roleOf(p) >= 2);
 const typeLabel = (p) => (p.team ? scopeLabels[2] : scopeLabels[1]);
 const teamTag = (p) =>
@@ -2087,6 +2080,14 @@ function applyTeam(data) {
   teamState = data.s;
   teamProjects = data.teams;
   currentVersion = data.version;
+  if (mine() && !admin() && !teamProjects.length && scope === 2) {
+    scope = 1;
+    filter = 'all';
+    meetingIDs = null;
+    offset = 0;
+    proofs = false;
+    if (!loading) tell(L('团队任务范围已调整，已切换到个人任务。','Showing personal tasks after a change to team access.'));
+  }
 }
 function combine() {
   const safe = cleanImported(personal);
@@ -2096,13 +2097,14 @@ function combine() {
   if (tab === 5 && !admin()) tab = 0;
 }
 async function sendChange(endpoint, body) {
-  return api(endpoint, 'POST', JSON.stringify({ ...body, requestId: crypto.randomUUID() }));
+  return api(endpoint, 'POST', JSON.stringify({ ...body, requestId: endpoint === 'team/project' ? recovery.requestId(body) : crypto.randomUUID() }));
 }
 function operation(next, old) {
   const pid = next.id;
   const info = { name: next.name, owner: next.owner, c: next.c, goal: next.goal };
   if (!old) return { kind: 'create', pid, info, log: next.logs[0] };
   const rev = old.rev;
+  if (!!next.archived !== !!old.archived) return {kind:'archive',pid,rev,archived:!!next.archived};
   const extra = next.logs.length > old.logs.length ? next.logs.at(-1) : null;
   if (extra?.t) return { kind: 'log', pid, rev, log: extra };
   const index = old.logs.findIndex((l, i) => JSON.stringify(l) !== JSON.stringify(next.logs[i]));
@@ -2137,7 +2139,18 @@ async function commitWorkspace(draft) {
       projects: canUse(1,2) ? draft.projects.filter((p) => !p.team) : personal.projects,
       requests: canUse(2,2) ? draft.requests : personal.requests,
     };
-    accept(await api('workspace', 'PUT', JSON.stringify(privateDocument)));
+    try {
+      accept(await api('workspace', 'PUT', JSON.stringify(privateDocument)));
+    } catch (error) {
+      if (error.status !== 409 || !dialog.open || backup) throw error;
+      const latest = await api('workspace');
+      const merged = mergePersonalChanges(cleanImported(personal), cleanImported(privateDocument),
+        cleanImported(latest.workspace));
+      if (!merged) throw Error(L('同一条记录已被其他窗口修改，已保留当前输入。请复制内容，刷新核对后再编辑。',
+        'This record changed elsewhere. Copy your edits and review the latest revision before saving.'));
+      if (JSON.stringify(merged) === JSON.stringify(cleanImported(latest.workspace))) accept(latest);
+      else accept(await api('workspace', 'PUT', JSON.stringify(merged), latest.revision));
+    }
   }
 }
 function permissionChanges(next) {
@@ -2157,21 +2170,34 @@ function permissionChanges(next) {
 async function refreshTeam(force = false) {
   if (refreshBusy || !actor || loading || pendingSave || !mine() || (document.hidden && !force)) return;
   refreshBusy = true;
+  const serial = viewSerial;
   try {
-    const data = await api('team');
-    if (!mine() || loading || pendingSave || (data.version === currentVersion && data.s.reviewCount===teamState.reviewCount && !force)) return;
+    const data = await api(force ? 'team' : 'team?since=' + currentVersion);
+    if (!mine() || loading || pendingSave || serial !== viewSerial || data.version < currentVersion) return;
+    if (data.same) {
+      if (admin() && data.reviewCount !== teamState.reviewCount) {
+        teamState.reviewCount = data.reviewCount;
+        frame();
+        if (adminPage() && !dialog.open && !window.teamKit.hasModal()) bridge.draw(viewState);
+      }
+      return;
+    }
     if (dialog.open || window.teamKit.hasModal()) {
       const removed = teamProjects.some(
         (t) => !data.teams.some((p) => t.id === p.id && p.access.level >= t.access.level),
       );
       if (!removed) return;
-      dialog.close();
+      if (dialog.open && !recovery.unaffectedBy(data.teams)) {
+        recovery.clear();
+        dialog.close();
+      }
       bridge.draw({});
-      tell('任务访问范围已调整。');
+      tell(L('任务访问范围已调整。','Task access has changed.'));
     }
     applyTeam(data);
     combine();
-    render();
+    if ([6,8,9].includes(tab) && !reviewing) frame();
+    else render();
     if (adminPage()) bridge.draw({ nav: viewState.nav || 'members', refId: viewState.refId });
   } catch (e) {
     if (force) tell(e.message);
@@ -2180,9 +2206,19 @@ async function refreshTeam(force = false) {
   }
 }
 setInterval(() => refreshTeam(), 30000);
-window.addEventListener('focus', () => refreshTeam());
+let focusTimer;
+function checkAfterFocus() {
+  clearTimeout(focusTimer);
+  focusTimer = setTimeout(() => {
+    if (document.hidden || !mine() || loading || pendingSave || !actor) return;
+    refreshTeam();
+    refreshPersonal();
+  }, 125);
+}
+window.addEventListener('focus', checkAfterFocus);
+window.addEventListener('online', checkAfterFocus);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refreshTeam();
+  if (!document.hidden) checkAfterFocus();
 });
 function accountPanel() {
   const u = current();
@@ -2498,6 +2534,7 @@ function respond(p, i) {
       detail(p.id);
     },
   );
+  recovery.watch('reply',p.id,i);
 }
 function teamType(p, copy, req) {
   if (!mine()) return '';
@@ -2542,7 +2579,8 @@ function syncType() {
 function cleanImported(doc) {
   return {
     version: 2,
-    projects: doc.projects.map(({ id, name, c, links, owner, goal, logs }) => ({
+    projects: doc.projects.map(({ id, name, c, links, owner, goal, logs, archived }) => ({
+      ...(archived ? {archived:true} : {}),
       id,
       name,
       c,
@@ -2574,6 +2612,7 @@ function cleanImported(doc) {
   };
 }
 function onScope(s) {
+  partialAcknowledged = false;
   scope = +s;
   filter = 'all';
   offset = 0;
@@ -2593,6 +2632,7 @@ bootTeam();
 const center = createReader(readerDirectory, readerIcons);
 const libUI = createLibrary();
 const tasks = createTaskSupport();
+const recovery = createFormRecovery();
 labels[9] = L('问题报告中心', 'Issue reports');
 navicons[9] = 'Bug';
 labels[8] = L('AI 开发守则', 'AI rules');

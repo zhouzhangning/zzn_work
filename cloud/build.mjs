@@ -51,7 +51,7 @@ const rules = buildSync({
   entryPoints: [ui + 'rule-guide.mjs'], bundle: true, write: false,
   format: 'iife', globalName: 'RuleGuide', target: 'es2021',
 }).outputFiles[0].text;
-writeFileSync(out + 'orbit.js', [bootstrap + reader, rules, read(ui + 'rule-book.js'), read(ui + 'dev-rules.js'), read(ui + 'tasks.js'), read(ui + 'reports.js'), read(ui + 'orbit.js')].join('\n'));
+writeFileSync(out + 'orbit.js', [bootstrap + reader, rules, read(ui + 'rule-book.js'), read(ui + 'dev-rules.js'), read(ui + 'tasks.js'), read(ui + 'reports.js'), read(ui + 'continuity.js'), read(ui + 'workspace-tools.js'), read(ui + 'orbit.js')].join('\n'));
 buildSync({
   entryPoints: [ui + 'team.jsx'],
   outfile: out + 'team.js',

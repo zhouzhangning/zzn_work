@@ -137,7 +137,7 @@ const modules = {
   '/api/dingtalk/sync': '通讯录',
   '/api/accounts': '账号管理',
   '/api/access': '注册与功能权限',
-  '/api/reports': '查看问题报告',
+  '/api/reports': '问题报告',
   '/api/reports/key': '获取上报凭证',
   '/api/journal': '日志查询',
 };

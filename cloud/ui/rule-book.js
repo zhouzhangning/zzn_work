@@ -74,7 +74,7 @@ function createRuleBook({ load, save, manage }) {
     $('rbRows').scrollTop = 0;
   }
   function hits(query) {
-    if (!query || !doc || doc.account !== actor || !mine() || reviewing || scope === 2) return '';
+    if (!query || !doc || doc.account !== actor || !mine() || reviewing || !canUse(8)) return '';
     return RuleGuide.rankRules(items(), query.slice(0,100)).slice(0,4).map(({item}) =>
       B('rule:open:'+item.id, I('BookOpen') + '<span class="clip grow">' + E(item.name) +
         '</span>' + grey(L('AI 守则','AI rules')), '', 'pick')
@@ -189,7 +189,7 @@ function createRuleBook({ load, save, manage }) {
     }
   }
   async function act(op,id) {
-    if (op === 'open' && doc?.account === actor && scope !== 2 && $('query') && dialog.open) {
+    if (op === 'open' && doc?.account === actor && canUse(8) && $('query') && dialog.open) {
       const item = items().find(row => row.id === id);
       if (!item || (id !== selected && !canLeave())) return;
       filter = $('query').value.trim().slice(0,100);

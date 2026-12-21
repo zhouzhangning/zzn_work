@@ -123,7 +123,12 @@ export function changeProject(s, uid, op, old, snapshot = null) {
       project.logs.push(entry(op.log, uid, str(op.log.t, 16000), details, prior));
     } else {
       requireThat(rev === old.rev, 409, '另一位成员已更新，请刷新后再修改。');
-      if (kind === 'restore') {
+      if (kind === 'archive') {
+        requireThat(level >= 3, 403);
+        requireThat(typeof op.archived === 'boolean');
+        if (op.archived) project.archived = true;
+        else delete project.archived;
+      } else if (kind === 'restore') {
         requireThat(uid === OWNER, 403);
         requireThat(
           snapshot && snapshot.id === pid && snapshot.rev === op.source && snapshot.rev < rev,

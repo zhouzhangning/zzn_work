@@ -344,18 +344,19 @@ export class Organization {
           }
           this.write('project:' + p.id, p);
           const labels = {
-            create: '创建项目',
-            edit: '编辑项目',
+            create: '创建任务',
+            edit: '编辑任务',
+            archive: body.archived ? '归档任务' : '取消归档',
             log: '记录进展',
             correct: '更正进展',
             reply: '回复',
-            restore: '恢复项目',
+            restore: '恢复任务',
           };
           this.audit(
             actor,
             labels[body.kind],
             p.name,
-            '项目版本 ' +
+            '任务版本 ' +
               p.rev +
               (body.kind === 'restore'
                 ? ' · 根据版本 ' + body.source + ' 恢复，保留后续进展和讨论'
@@ -368,6 +369,10 @@ export class Organization {
       }
     }
     requireThat(['manage', 'project', 'view'].includes(op), 404);
+    if (op === 'view' && String(s.version) === x.since) {
+      const reviewCount = uid === OWNER && s.passwords && !s.bound ? this.registration.count() : undefined;
+      return { same: true, uid, version: s.version, reviewCount };
+    }
     const view = teamView(s, uid, (id) => this.read('project:' + id), [], this.c);
     if (uid === OWNER && view.s.passwords) {
       view.s.reviewCount = this.registration.count();
