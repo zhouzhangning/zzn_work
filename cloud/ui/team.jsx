@@ -1427,10 +1427,10 @@ function PasswordForm({ action, id }) {
               type="password"
               name="password"
               autoComplete="new-password"
-              minLength="12"
+              minLength="5"
               maxLength="128"
               required
-              placeholder={L('12–128 位，至少 5 种不同字符', '12–128 characters, at least 5 distinct')}
+              placeholder={L('5–128 位，不能与账号相同', '5–128 characters, different from username')}
             />
           </label>
           <label>
@@ -1439,7 +1439,7 @@ function PasswordForm({ action, id }) {
               type="password"
               name="confirm"
               autoComplete="new-password"
-              minLength="12"
+              minLength="5"
               maxLength="128"
               required
             />

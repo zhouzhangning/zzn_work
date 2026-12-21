@@ -12,13 +12,12 @@ const equal = (a, b) => {
 const hash = (password, salt) => pbkdf2Sync(password, salt, 600000, 32, 'sha256');
 const eligible = (u) => u && !u.left && !u.missing && u.status === 'active';
 const invalid = '账号或密码不正确，或账号暂不可用。';
-function strong(password, name) {
+function validPassword(password, name) {
   return (
     typeof password === 'string' &&
-    password.trim().length >= 12 &&
+    Array.from(password.trim()).length >= 5 &&
     password.length <= 128 &&
-    password.toLowerCase() !== name &&
-    new Set(password).size >= 5
+    password.toLowerCase() !== name
   );
 }
 
@@ -105,11 +104,11 @@ export class Accounts {
       }
       if (
         !validName(name) ||
-        !strong(b.password, name) ||
+        !validPassword(b.password, name) ||
         b.password !== b.confirm ||
         b.password === b.setup
       )
-        return { code: 422, error: '请检查账号格式，输入两次一致的强密码，密码不能使用设置凭证。' };
+        return { code: 422, error: '请检查账号格式。密码需 5 至 128 位，两次输入须一致，不能与账号或设置凭证相同。' };
       u = user(s, OWNER);
       u.login = name;
       s.passwords = true;
@@ -128,8 +127,8 @@ export class Accounts {
       if (record.temporary) {
         if (!b.next)
           return { code: 428, change: true, error: '请再次输入临时密码，并设置自己的新密码。' };
-        if (!strong(b.next, name) || b.next !== b.confirm || b.next === b.password)
-          return { code: 422, change: true, error: '请设置与临时密码不同的新密码，并确认两次输入一致。' };
+        if (!validPassword(b.next, name) || b.next !== b.confirm || b.next === b.password)
+          return { code: 422, change: true, error: '新密码需 5 至 128 位，不能与账号或临时密码相同，两次输入须一致。' };
         this.save(u, b.next);
         this.org.audit(u.name, '首次改密', name, '临时密码已失效', { uid: u.id, src });
       }
@@ -177,9 +176,9 @@ export class Accounts {
       requireThat(u && u.id !== OWNER && !u.external && !!this.find(u.login), 403);
     }
     requireThat(
-      strong(b.password, u.login) && b.password === b.confirm && b.password !== b.current,
+      validPassword(b.password, u.login) && b.password === b.confirm && b.password !== b.current,
       422,
-      '密码需 12 至 128 位，至少 5 种不同字符，不能与当前密码相同，两次输入须一致。',
+      '密码需 5 至 128 位，不能与账号或当前密码相同，两次输入须一致。',
     );
     this.save(u, b.password, !own);
     this.org.save(s);

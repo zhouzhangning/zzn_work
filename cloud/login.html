@@ -52,14 +52,14 @@
       <label for="username">{{name}} <small>3–32 位，英文字母或数字开头，可含 . _ -</small></label>
       <input id="username" name="username" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,31}" autocomplete="username" autocapitalize="none" required maxlength="32">
       <label for="password">{{password}}</label>
-      <input id="password" type="password" name="password" autocomplete="{{auto}}" required maxlength="128">
+      <input id="password" type="password" name="password" autocomplete="{{auto}}" required minlength="5" maxlength="128">
       <!--change-->
       <label for="next">新密码</label>
-      <input id="next" type="password" name="next" autocomplete="new-password" required minlength="12" maxlength="128">
+      <input id="next" type="password" name="next" autocomplete="new-password" required minlength="5" maxlength="128">
       <!--endchange-->
       <!--confirm-->
-      <label for="confirm">确认密码 <small>12–128 位，至少 5 种不同字符</small></label>
-      <input id="confirm" type="password" name="confirm" autocomplete="new-password" required minlength="12" maxlength="128">
+      <label for="confirm">确认密码 <small>5–128 位，不能与账号相同</small></label>
+      <input id="confirm" type="password" name="confirm" autocomplete="new-password" required minlength="5" maxlength="128">
       <!--endconfirm-->
       <label for="captcha">图片验证码 <small>看不清可点图更换</small></label>
       <input type="hidden" name="nonce" id="nonce" value="{{nonce}}">

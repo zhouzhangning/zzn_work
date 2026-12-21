@@ -50,6 +50,35 @@ async function cookie(response) {
   return response.headers.get('set-cookie').split(';')[0];
 }
 
+test('five characters are accepted at every password entry point, including repeated digits', async (t) => {
+  const { server, login, api } = await app(t);
+  const page = await (await server.fetch('/')).text();
+  assert.match(page, /name="password"[^>]+minlength="5"/);
+  assert.match(page, /name="confirm"[^>]+minlength="5"/);
+  assert.doesNotMatch(page, /minlength="12"|5 种不同字符/);
+  const fields = (password) => ({ password, confirm: password });
+  const short = '1122', five = '11223', temp = '22111', username = 'member';
+  assert.equal((await login(fields(short))).status, 422);
+  const owner = await cookie(await login(fields(five)));
+  const admin = (data) => api(owner, 'u0', 'accounts', { current: five, ...data });
+  const create = { action: 'create', login: username, name: '成员' };
+  assert.equal((await admin({ ...create, ...fields(short) })).status, 422);
+  assert.equal((await admin({ ...create, ...fields(temp) })).status, 200);
+  const uid = (await (await api(owner, 'u0', 'team')).json()).s.users[1].id;
+  const memberLogin = (next) => login({ username, password: temp, next, confirm: next });
+  const invalid = await memberLogin(short);
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /name="next"[^>]+minlength="5"/);
+  const member = await cookie(await memberLogin('33222'));
+  const change = (v) => api(member, uid, 'accounts', { action: 'change', current: '33222', ...fields(v) });
+  assert.equal((await change(short)).status, 422);
+  assert.equal((await change('44111')).status, 200);
+  await cookie(await login({ username, password: '44111' }));
+  assert.equal((await admin({ action: 'reset', id: uid, ...fields(short) })).status, 422);
+  assert.equal((await admin({ action: 'reset', id: uid, ...fields('55333') })).status, 200);
+  await cookie(await login(fields(five)));
+});
+
 test('one-time setup protects pre-existing u0, rejects the old key and replays, and never overwrites an existing owner', async (t) => {
   const { server, key, setup, post, login, api, password } = await app(t);
   const page = await (await server.fetch('/')).text();
