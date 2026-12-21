@@ -11,6 +11,8 @@ import {
   reconcile,
 } from './team.mjs';
 import { advance, beginSync, appToken, configuration } from './dingtalk.mjs';
+import { Accounts } from './accounts.mjs';
+import { Journal, activity } from './journal.mjs';
 
 const minute = 60000;
 const utf8 = new TextEncoder();
@@ -31,6 +33,8 @@ export class Organization {
     this.run(
       'CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, actor TEXT, action TEXT, subject TEXT, desc TEXT, time TEXT)',
     );
+    this.journal = new Journal(this.run);
+    this.accounts = new Accounts(this);
   }
   read(k) {
     const dec = new TextDecoder();
@@ -53,21 +57,8 @@ export class Organization {
     s.version++;
     this.write('directory', s);
   }
-  audit(actor, action, subject, desc = '') {
-    this.run(
-      'INSERT INTO audit(actor,action,subject,desc,time) VALUES(?,?,?,?,?)',
-      actor,
-      action,
-      subject,
-      desc.slice(0, 8000),
-      time(),
-    );
-    this.run('DELETE FROM audit WHERE id<=(SELECT max(id)-5000 FROM audit)');
-  }
-  get events() {
-    return this.run(
-      'SELECT actor,action,subject,desc,time FROM audit ORDER BY id DESC LIMIT 150',
-    ).toArray();
+  audit(actor, action, subject, desc = '', extra = {}) {
+    this.journal.add({ actor, action, subject, desc, ...extra });
   }
   ticket(k, uid, ttl, payload = '') {
     this.run('DELETE FROM tickets WHERE expires<=?', now());
@@ -82,7 +73,21 @@ export class Organization {
     this.run('DELETE FROM tickets WHERE uid=?', id);
   }
   auth(s, token) {
-    if (token?.owner && !s.bound && !this.take('ended:' + token.hash)) return OWNER;
+    if (!s.bound && s.passwords && token?.hash) {
+      const session = this.take('pwd:' + token.hash);
+      const u = session && user(s, session.uid);
+      if (
+        !u ||
+        u.status !== 'active' ||
+        u.left ||
+        u.missing ||
+        now() - Number(session.payload) > 1440 * minute
+      )
+        return null;
+      if (now() - Number(session.payload) > 10 * minute)
+        this.run('UPDATE tickets SET payload=? WHERE k=?', String(now()), session.k);
+      return u.id;
+    }
     if (
       !s.bound ||
       !this.c ||
@@ -125,6 +130,7 @@ export class Organization {
     const c = this.c;
     requireThat(c && identity.corp === c.corpId && identity.external && identity.union, 403);
     if (bind) {
+      requireThat(!s.passwords || s.users.length === 1, 409, '已有独立成员，不能直接切换为企业登录。');
       requireThat(!s.bound && identity.external === c.owner, 403, '请使用预先指定的管理员钉钉账号。');
       s.bound = { owner: c.owner, corp: c.corpId, app: c.appKey };
       Object.assign(user(s, OWNER), {
@@ -175,9 +181,22 @@ export class Organization {
   }
   command(op, x = {}) {
     const s = this.state;
-    if (op === 'info') return { bound: !!s.bound, configured: !!this.c };
+    if (op === 'info') return { bound: !!s.bound, configured: !!this.c, setup: !s.bound && !s.passwords };
+    if (op === 'login') return this.accounts.login(s, x);
+    if (op === 'limited') return this.accounts.fail(x.src, 429, '请稍后再试。', '请求限速');
+    if (op === 'activity') {
+      const item = activity(s, x);
+      if (item) this.journal.add(item);
+      return {};
+    }
+    if (op === 'cron') {
+      this.journal.prune();
+      this.run('DELETE FROM tickets WHERE expires<=?', now());
+    }
     if (op === 'readerEnabled') {
       const member = user(s, x.uid);
+      if (!s.bound && s.passwords)
+        return { active: !!member && member.status === 'active' && !member.missing && !member.left };
       return {
         active: !!(
           member &&
@@ -195,11 +214,17 @@ export class Organization {
     }
     if (op === 'session') return { uid: this.auth(s, x.token) };
     if (op === 'logout') {
-      if (x.token?.hash) this.take('session:' + x.token.hash, true);
-      if (x.token?.owner) this.ticket('ended:' + x.token.hash, 'expired', 30 * 86400000);
+      const who = this.auth(s, x.token);
+      if (x.token?.hash) {
+        this.take('session:' + x.token.hash, true);
+        this.take('pwd:' + x.token.hash, true);
+      }
+      if (who) this.audit(user(s, who).name, '退出', '当前设备', '', { uid: who, src: x.src });
       return {};
     }
     if (op === 'start') {
+      if (x.bind)
+        requireThat(!s.passwords || s.users.length === 1, 409, '已有独立成员，不能直接切换为企业登录。');
       requireThat(this.c && (x.bind ? !s.bound && this.auth(s, x.token) === OWNER : !!s.bound), 403);
       this.ticket('oauth:' + x.state, 'oauth', 5 * minute, x.bind ? 'bind' : 'member');
       return {};
@@ -236,6 +261,8 @@ export class Organization {
     const uid = this.auth(s, x.token);
     requireThat(uid, 401, '会话已失效，请重新登录。');
     const actor = user(s, uid).name;
+    if (op === 'accounts') return this.accounts.manage(s, uid, x);
+    if (op === 'journal') return this.journal.page(uid, x);
     if (op === 'history') {
       requireThat(uid === OWNER, 403);
       requireThat(
@@ -264,16 +291,19 @@ export class Organization {
       if (!this.take(id)) {
         if (op === 'manage') {
           requireThat(uid === OWNER, 403);
-          if ((s.bound && !s.checked) || (s.checked && now() - s.checked > 90 * minute))
-            s.partial = true;
-          const { summary, revoke } = manage(s, uid, body);
+          if ((s.bound && !s.checked) || (s.checked && now() - s.checked > 90 * minute)) s.partial = true;
+          const { details, revoke } = manage(s, uid, body);
           for (const target of revoke) this.revoke(target);
-          this.audit(
-            actor,
-            body.kind === 'grant' ? '授权' : '账号',
-            body.kind === 'grant' ? '团队项目' : '组织成员',
-            summary,
+          details.forEach((detail, i) =>
+            this.audit(
+              actor,
+              body.kind === 'grant' ? '授权' : '账号',
+              body.kind === 'grant' ? '团队项目' : '组织成员',
+              detail,
+              { uid, src: x.src, object: body.changes[i].id, deferTrim: true },
+            ),
           );
+          this.journal.trim(0);
         } else {
           requireThat(typeof body.pid === 'string' && /^tp[a-z0-9]{10,52}$/.test(body.pid));
           const old = this.read('project:' + body.pid);
@@ -309,9 +339,8 @@ export class Organization {
             p.name,
             '项目版本 ' +
               p.rev +
-              (body.kind === 'restore'
-                ? ' · 根据版本 ' + body.source + ' 恢复，保留后续进展和讨论'
-                : ''),
+              (body.kind === 'restore' ? ' · 根据版本 ' + body.source + ' 恢复，保留后续进展和讨论' : ''),
+            { uid, src: x.src, object: p.id },
           );
         }
         this.ticket(id, 'mutation', 24 * 60 * minute);
@@ -319,13 +348,7 @@ export class Organization {
       }
     }
     requireThat(['manage', 'project', 'view'].includes(op), 404);
-    return teamView(
-      s,
-      uid,
-      (id) => this.read('project:' + id),
-      uid === OWNER ? this.events : [],
-      this.c,
-    );
+    return teamView(s, uid, (id) => this.read('project:' + id), [], this.c);
   }
   async execute(op, x) {
     try {

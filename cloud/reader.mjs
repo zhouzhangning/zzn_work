@@ -533,6 +533,7 @@ export class OrbitReader extends DurableObject {
       requireThat(request.headers.get('Content-Type')?.split(';')[0] === 'application/json', 400);
       const x = await request.json().catch(() => null);
       requireThat(obj(x), 400);
+      const reply = data => Response.json(data,{headers:{'X-Orbit-Operation':x.op}});
       if (x.op === 'setup') {
         if (!this.get('uid')) {
           this.ctx.storage.transactionSync(() => {
@@ -543,12 +544,12 @@ export class OrbitReader extends DurableObject {
           });
         }
         await this.schedule();
-        return Response.json(this.view(null));
+        return reply(this.view(null));
       }
       requireThat(this.get('uid'), 409, '请先启用信息中心。');
-      if (x.op === 'bundle') return Response.json(await this.addBundle(x));
-      if (x.op === 'discover') return Response.json(await this.discover());
-      if (x.op === 'preview') return Response.json(await this.preview(x));
+      if (x.op === 'bundle') return reply(await this.addBundle(x));
+      if (x.op === 'discover') return reply(await this.discover());
+      if (x.op === 'preview') return reply(await this.preview(x));
       if (x.op === 'sync') {
         const now = Date.now();
         let queued = 0;
@@ -569,7 +570,7 @@ export class OrbitReader extends DurableObject {
           if (queued) this.tick();
         });
         await this.schedule();
-        return Response.json({ queued });
+        return reply({ queued });
       }
       requireThat(x.op === 'save', 400);
       let imported = null;
@@ -587,7 +588,7 @@ export class OrbitReader extends DurableObject {
       }
       const result = this.ctx.storage.transactionSync(() => this.save(x, imported));
       if (x.updates?.length) await this.schedule();
-      return Response.json(result);
+      return reply(result);
     } catch (e) {
       if (e instanceof Problem) return Response.json({ error: e.message }, { status: e.status });
       throw e;

@@ -106,7 +106,7 @@ const pages = {
   grants: ['项目授权', KeyRound],
   inspect: ['权限检查', ShieldCheck],
   sync: ['钉钉同步', RefreshCw],
-  audit: ['操作记录', History],
+  audit: ['审计与操作日志', History],
   account: ['账号与安全', UserRoundCog],
 };
 function Logo({ dark = false }) {
@@ -381,12 +381,20 @@ function Members() {
   }
   return (
     <>
-      <Head title="组织与成员" hint="部门随钉钉更新，你决定谁可以登录。">
+      <Head
+        title="组织与成员"
+        hint={s.passwords ? '账号独立登录，团队项目按授权访问。' : '部门随钉钉更新，你决定谁可以登录。'}
+      >
         <Btn icon={RefreshCw} onClick={() => go('sync')}>
           {s.bound ? '同步状态' : '接入钉钉'}
         </Btn>
-        <Btn disabled={s.partial} icon={UserRoundPlus} kind="primary" onClick={() => open('activate')}>
-          开通账号
+        <Btn
+          disabled={s.partial}
+          icon={UserRoundPlus}
+          kind="primary"
+          onClick={() => open(s.passwords ? 'createAccount' : 'activate')}
+        >
+          {s.passwords ? '新建账号' : '开通账号'}
         </Btn>
       </Head>
       <div className="members panel">
@@ -568,9 +576,14 @@ function Profile({ id }) {
           </div>
           <div>
             <span>身份来源</span>
-            <b>{u.left ? '已离职' : u.missing ? '不在范围内' : s.bound ? '钉钉' : '个人登录码'}</b>
+            <b>{u.left ? '已离职' : u.missing ? '不在范围内' : s.bound ? '钉钉' : '账号密码'}</b>
           </div>
         </div>
+        {s.passwords && (
+          <Btn icon={KeyRound} onClick={() => open(id === OWNER ? 'change' : 'reset', { id })}>
+            {id === OWNER ? '修改密码' : '重置临时密码'}
+          </Btn>
+        )}
         {id === OWNER ? (
           <Note>你是组织的唯一管理员。钉钉同步、调岗和成员操作均不能更改此身份。</Note>
         ) : (
@@ -772,11 +785,13 @@ function Sync() {
                 <div>
                   <b>首次接入</b>
                   <p>
-                    内置管理员可先使用个人项目，或创建团队项目并准备资料。企业成员在身份绑定和通讯录同步后开通。
+                    账号密码模式已支持新建成员与单独授权。绑定钉钉会切换全组织的登录方式，已有独立成员请继续使用账号密码。
                   </p>
                 </div>
               </div>
-              {!s.configured ? (
+              {s.passwords && s.users.length > 1 ? (
+                <Note>已有独立成员，暂不允许切换全组织的登录方式。</Note>
+              ) : !s.configured ? (
                 <Note>
                   请在部署电脑运行「配置 Orbit
                   钉钉.cmd」，用企业内部应用设置管理员和通讯录范围。完成后刷新本页。
@@ -1083,9 +1098,7 @@ function Grants() {
                   )}
                   <div className="grow">
                     <b>{titleOf(s, g.id)}</b>
-                    <small>
-                      {dept(s, g.id) ? (g.deep ? '含所有下级部门' : '仅本部门') : '个人授权'}
-                    </small>
+                    <small>{dept(s, g.id) ? (g.deep ? '含所有下级部门' : '仅本部门') : '个人授权'}</small>
                   </div>
                   <Role level={g.level} />
                   <button className="link" onClick={() => open('grant', { pid, id: g.id })}>
@@ -1290,11 +1303,7 @@ function Share({ pid }) {
             [1, '只读', '查看项目和进展'],
             [2, '协作者', '写进展、参与讨论'],
           ].map(([v, t, d]) => (
-            <button
-              key={v}
-              className={cx('choice', level === v && 'chosen')}
-              onClick={() => setLevel(v)}
-            >
+            <button key={v} className={cx('choice', level === v && 'chosen')} onClick={() => setLevel(v)}>
               <div className="row">
                 <b>{t}</b>
                 {level === v && <CheckCircle2 size={16} />}
@@ -1333,30 +1342,266 @@ function Share({ pid }) {
   );
 }
 
-function Audit() {
-  const { s } = useApp(),
-    [q, setQ] = useState('');
-  const matches = s.events.filter((e) =>
-    [e.subject, e.action, e.desc, e.actor || 'zzn'].join(' ').includes(q.trim()),
+function PasswordForm({ action, id }) {
+  const { s, bridge, close } = useApp(),
+    L = bridge.tr,
+    own = action === 'change',
+    create = action === 'create';
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const fields = Object.fromEntries(new FormData(e.currentTarget));
+    if (fields.password !== fields.confirm)
+      return setError(L('两次输入不一致。', 'Passwords do not match.'));
+    setBusy(true);
+    setError('');
+    try {
+      await bridge.account({ ...fields, action, id });
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      title={
+        own
+          ? L('修改密码', 'Change password')
+          : create
+            ? L('新建账号', 'New account')
+            : L('重置临时密码', 'Reset temporary password')
+      }
+    >
+      <form className="secureForm" onSubmit={submit}>
+        <div className="dmain">
+          <Note warn={!create}>
+            {own
+              ? L('修改后所有设备都需要重新登录。', 'All devices will be signed out.')
+              : create
+                ? L(
+                    '临时密码 24 小时有效。首次登录须改密。请单独向成员交付临时密码。',
+                    'Share the temporary password privately. It expires in 24 hours and must be changed at first sign-in.',
+                  )
+                : L(
+                    '将退出该成员的全部设备，临时密码 24 小时有效。',
+                    'All devices will be signed out. The temporary password expires in 24 hours.',
+                  ) +
+                  ' @' +
+                  person(s, id).login}
+          </Note>
+          {create && (
+            <>
+              <label>
+                {L('登录账号', 'Username')}
+                <input
+                  name="login"
+                  autoComplete="off"
+                  required
+                  minLength="3"
+                  maxLength="32"
+                  pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,31}"
+                  placeholder={L('3–32 位，字母或数字开头，可含 . _ -', '3–32 letters, digits, . _ -')}
+                />
+              </label>
+              <label>
+                {L('显示姓名', 'Display name')}
+                <input name="name" required maxLength="36" autoComplete="off" />
+              </label>
+            </>
+          )}
+          <label>
+            {own ? L('当前密码', 'Current password') : L('验证管理员密码', 'Administrator password')}
+            <input
+              type="password"
+              name="current"
+              autoComplete="current-password"
+              maxLength="128"
+              required
+            />
+          </label>
+          <label>
+            {own ? L('新密码', 'New password') : L('临时密码', 'Temporary password')}
+            <input
+              type="password"
+              name="password"
+              autoComplete="new-password"
+              minLength="12"
+              maxLength="128"
+              required
+              placeholder={L('12–128 位，至少 5 种不同字符', '12–128 characters, at least 5 distinct')}
+            />
+          </label>
+          <label>
+            {L('确认密码', 'Confirm password')}
+            <input
+              type="password"
+              name="confirm"
+              autoComplete="new-password"
+              minLength="12"
+              maxLength="128"
+              required
+            />
+          </label>
+          {error && (
+            <div role="alert">
+              <Note warn>{error}</Note>
+            </div>
+          )}
+        </div>
+        <div className="footer">
+          <Btn onClick={close} disabled={busy}>
+            {L('取消', 'Cancel')}
+          </Btn>
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy
+              ? L('正在提交…', 'Saving…')
+              : own
+                ? L('保存并退出', 'Save & sign out')
+                : create
+                  ? L('创建账号', 'Create account')
+                  : L('确认重置', 'Reset password')}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
+}
+
+function Audit() {
+  const { bridge } = useApp(),
+    L = bridge.tr;
+  const [q, setQ] = useState(''),
+    [day, setDay] = useState(''),
+    [category, setCategory] = useState('');
+  const [data, setData] = useState(null),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState({}),
+    [cursors, setCursors] = useState([]);
+  const labels = [L('安全审计', 'Security'), L('操作日志', 'Activity'), L('拒绝与失败', 'Rejected')];
+  function reload() {
+    setQuery({ q, day, category });
+    setCursors([]);
+  }
+  useEffect(() => {
+    let live = true;
+    setBusy(true);
+    setError('');
+    bridge
+      .history({ ...query, before: cursors.at(-1) || '' })
+      .then((v) => {
+        if (live) setData(v);
+      })
+      .catch((err) => {
+        if (live) {
+          setError(err.message);
+          setData(null);
+        }
+      })
+      .finally(() => {
+        if (live) setBusy(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [query, cursors]);
   return (
     <>
-      <Head title="操作记录" hint="查看最近的账号、授权、同步和项目变更。" />
-      <div className="panel pad">
-        <SearchBox q={q} set={setQ} placeholder="搜索成员、项目或操作" />
-        <div className="history">
-          {matches.map((v, i) => (
-            <div className="slimrow" key={i}>
-              <span className="tag">{v.action}</span>
+      <Head
+        title={L('审计与操作日志', 'Audit & activity')}
+        hint={L(
+          '北京时间 · 相同的高频操作按五分钟合并。来源为脱敏标识。',
+          'UTC+8 · Repeated events grouped in five-minute windows. Sources are pseudonymous.',
+        )}
+      >
+        <Btn icon={RefreshCw} onClick={reload} disabled={busy}>
+          {L('刷新', 'Refresh')}
+        </Btn>
+      </Head>
+      <div className="panel pad journal">
+        <div className="logLimits">
+          {data?.limits.map((v, i) => (
+            <div key={i}>
+              <b>{labels[i]}</b>
+              <span>
+                {data.counts.find((c) => c.cat === i)?.n || 0} / {v.rows} · {v.days}
+                {L(' 天', ' days')}
+              </span>
+            </div>
+          ))}
+        </div>
+        <form
+          className="logFilter"
+          onSubmit={(e) => {
+            e.preventDefault();
+            reload();
+          }}
+        >
+          <SearchBox
+            q={q}
+            set={setQ}
+            placeholder={L('搜索成员、动作、项目或来源', 'Search member, action, project or source')}
+          />
+          <Select
+            value={category}
+            label={L('日志类型', 'Category')}
+            on={setCategory}
+            options={[['', L('全部类型', 'All types')], ...labels.map((v, i) => [String(i), v])]}
+          />
+          <input
+            type="date"
+            value={day}
+            aria-label={L('日期', 'Date')}
+            onChange={(e) => setDay(e.target.value)}
+          />
+          <button className="btn primary" disabled={busy}>
+            {L('查询', 'Search')}
+          </button>
+        </form>
+        {error && <Note warn>{error}</Note>}
+        <div className="history" aria-busy={busy}>
+          {data?.rows.map((v) => (
+            <div className="slimrow" key={v.id}>
+              <span className={'tag cat' + v.cat}>{v.action}</span>
               <div className="grow">
-                <b>{v.subject}</b>
-                <p>{v.desc}</p>
-                <small>操作人 · {v.actor || 'zzn'}</small>
+                <b>
+                  {v.subject} {v.total > 1 ? ' × ' + v.total : ''}
+                </b>
+                {v.desc && <p>{v.desc}</p>}
+                <small>
+                  {v.actor} · {labels[v.cat]} ·{' '}
+                  {v.code >= 400 ? L('失败 ', 'Failed ') + v.code : L('成功', 'Success')}
+                </small>
+                <details>
+                  <summary>{L('查看详情', 'Details')}</summary>
+                  <small>
+                    #{v.id} · {L('账号', 'Account')} {v.uid || '—'} · {L('对象', 'Object')}{' '}
+                    {v.object || '—'} · {L('来源', 'Source')} {v.src || '—'}
+                  </small>
+                </details>
               </div>
               <small>{v.time}</small>
             </div>
           ))}
-          {!matches.length && <Empty text="没有匹配的记录" />}
+          {!busy && data && !data.rows.length && (
+            <Empty text={L('没有匹配的记录', 'No matching events')} />
+          )}
+        </div>
+        <div className="row">
+          <span className="grow">
+            {busy ? L('查询中…', 'Loading…') : L('第 ', 'Page ') + (cursors.length + 1) + L(' 页', '')}
+          </span>
+          <Btn disabled={busy || !cursors.length} onClick={() => setCursors(cursors.slice(0, -1))}>
+            {L('上一页', 'Previous')}
+          </Btn>
+          <Btn
+            disabled={busy || !data?.more}
+            onClick={() => setCursors([...cursors, data.rows.at(-1).id])}
+          >
+            {L('下一页', 'Next')}
+          </Btn>
         </div>
       </div>
     </>
@@ -1372,7 +1617,7 @@ function Integration({ bridge: b, view }) {
     b.draw({ ...view, mod: null });
   }
   function open(type, data = {}) {
-    if ((type === 'grant' || type === 'activate') && !s.synced) return go('sync');
+    if ((type === 'grant' || type === 'activate') && !s.synced && !s.passwords) return go('sync');
     if (type === 'project') return b.detail(data.pid);
     b.draw({ ...view, mod: { type, ...data } });
   }
@@ -1397,7 +1642,10 @@ function Integration({ bridge: b, view }) {
     if (!mod) return null;
     const k = mod.type;
 
+    if (k === 'change' && s.passwords) return <PasswordForm action="change" />;
     if (!isAdmin) return null;
+    if (s.passwords && (k === 'createAccount' || k === 'reset'))
+      return <PasswordForm action={k === 'reset' ? 'reset' : 'create'} id={mod.id} />;
     if (k === 'matrix') return <Matrix />;
     if (k === 'profile') return <Profile {...mod} />;
     if (k === 'confirmStatus') return <StatusForm {...mod} />;

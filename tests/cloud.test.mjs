@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createTestHarness } from 'wrangler';
 import { empty } from '../cloud/validate.mjs';
+import { signForm } from './signin.mjs';
 
 const configPath = 'wrangler.jsonc';
 const key = randomBytes(32).toString('base64url');
@@ -24,12 +25,12 @@ test('Pages serves the production host and forwards authenticated requests to th
   const entry = service.getWorker();
   const send = (path, options = {}) => entry.fetch(origin + path, { redirect: 'manual', ...options });
   assert.equal((await entry.fetch('https://preview.zznw.pages.dev/')).status, 404);
-  assert.match(await (await send('/')).text(), /登录个人工作台/);
+  assert.match(await (await send('/')).text(), /设置管理员/);
   assert.equal((await send('/api/workspace')).status, 401);
   assert.equal((await send('/api/tasks')).status, 401);
   assert.equal((await send('/orbit-handoff.zip')).status, 401);
   const signIn = await send('/session', { method: 'POST', headers: { Origin: origin },
-    body: new URLSearchParams({ key }) });
+    body: await signForm(key) });
   assert.equal(signIn.status, 303);
   const cookie = signIn.headers.get('set-cookie');
   assert.match(cookie, /^__Host-orbit=.*; Secure/);
@@ -58,7 +59,7 @@ async function runtime(t, secret) {
   const origin = url.origin;
   const send = (path, method = 'GET', body, headers = {}) =>
     server.fetch(path, { method, headers: { Origin: origin, ...headers }, body, redirect: 'manual' });
-  const login = (value, headers) => send('/session', 'POST', new URLSearchParams({ key: value }), headers);
+  const login = async (value, headers) => send('/session', 'POST', await signForm(key,{setup:value}), headers);
   const cookie = async () => {
     const response = await login(key);
     assert.equal(response.status, 303);
@@ -90,7 +91,7 @@ test('no personal access without a configured secret', async t => {
 
 test('sign-in, origin checks, protected assets and logout', async t => {
   const { send, login, cookie, client } = await runtime(t, key);
-  assert.match(await (await send('/')).text(), /登录个人工作台/);
+  assert.match(await (await send('/')).text(), /设置管理员/);
   assert.equal((await send('/api/workspace')).status, 401);
   assert.equal((await send('/orbit.js')).status, 401);
   assert.equal((await login('invalid')).status, 401);

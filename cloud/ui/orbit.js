@@ -1275,6 +1275,9 @@ async function handle(value) {
       return onScope(id);
     case 'account':
       return accountPanel();
+    case 'changePassword':
+      if (teamState.passwords && tasks.book.canLeave()) return openTeamModal('change');
+      return;
     case 'admin':
       return bridge.admin();
     case 'rights':
@@ -2085,13 +2088,14 @@ function accountPanel() {
       '</b>' +
       grey(admin() ? '唯一管理员' : '普通成员') +
       '</div><p class="note">' +
-      (admin() && !teamState.bound ? '个人登录码' : '企业钉钉') +
+      (teamState.passwords ? L('账号密码','Password') : '企业钉钉') +
       ' · ' +
       teamProjects.length +
       ' 个团队项目</p></div>' +
       (admin() && mine()
         ? B('admin', labels[5], 'Shield', 'pick') + B('syncpage', '钉钉同步', 'People', 'pick')
         : '') +
+      (teamState.passwords ? B('changePassword', L('修改密码','Change password'), 'LockKeyhole', 'pick') : '') +
       B('spaces', L('切换空间', 'Switch workspace'), 'Boxes', 'pick') +
       B('logout', L('退出登录', 'Sign out'), 'LockKeyhole', 'pick') +
       '</div>',
@@ -2257,6 +2261,18 @@ function teamPanel(p) {
 }
 
 const bridge = {
+  tr: (zh,en) => L(zh,en),
+  history: (query) => api('journal?' + new URLSearchParams(query)),
+  async account(body) {
+    const result=await api('accounts', 'POST', JSON.stringify(body));
+    if (result.logout) {
+      try {localStorage.setItem('orbit.logout', String(Date.now()));} catch {}
+      return leaveAccount();
+    }
+    this.draw({nav:'members'});
+    await refreshTeam(true);
+    tell(L('已保存，成员首次登录须更换临时密码。','Saved. The member must change their temporary password.'));
+  },
   get s() {
     return teamState;
   },
@@ -2321,7 +2337,7 @@ const bridge = {
   },
 };
 function openTeamModal(type, data = {}) {
-  if (type === 'share' && !teamState.synced) return bridge.admin('sync');
+  if (type === 'share' && !teamState.synced && !teamState.passwords) return bridge.admin('sync');
   dialog.close();
   bridge.draw({
     ...(adminPage() ? { nav: viewState.nav, refId: viewState.refId } : {}),

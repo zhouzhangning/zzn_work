@@ -137,6 +137,9 @@ export class OrbitSpace extends DurableObject {
       this.write(revision + 1, bytes);
       return true;
     });
-    return saved ? state(revision + 1, bytes) : fail(409);
+    if(!saved) return fail(409);
+    const result = state(revision + 1, bytes);
+    result.headers.set('X-Orbit-Saved', String(revision + 1));
+    return result;
   }
 }

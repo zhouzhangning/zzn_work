@@ -474,7 +474,7 @@ export class TaskStore {
       // Nothing yields from deduplication and compare through history, snapshot
       // and receipt. Concurrent claims for the same revision cannot both win.
       const result = this.space.ctx.storage.transactionSync(() => this.execute(x, account, digest));
-      return Response.json(result);
+      return Response.json(result,{headers:{'X-Orbit-Operation':x.op}});
     } catch (e) {
       if (e instanceof Problem) return Response.json({ error: e.message }, { status: e.status });
       throw e;

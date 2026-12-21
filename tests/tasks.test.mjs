@@ -72,8 +72,9 @@ async function setup(t) {
     };
   };
   async function login() {
+    const {signForm} = await import('./signin.mjs');
     const response = await server.fetch('/session', {
-      method: 'POST', headers, body: new URLSearchParams({ key }), redirect: 'manual',
+      method: 'POST', headers, body: await signForm(key), redirect: 'manual',
     });
     assert.equal(response.status, 303);
     return client(response.headers.get('set-cookie').split(';')[0]);

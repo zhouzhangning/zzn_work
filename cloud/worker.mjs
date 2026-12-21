@@ -1,10 +1,11 @@
 import { callback, authorize, configuration, digest, identify, seal, verifyEvent } from './dingtalk.mjs';
 import { Problem } from './team.mjs';
+import { challenge, verifyChallenge, mac } from './challenge.mjs';
 import loginPage from './login.html';
 export { OrbitSpace } from './storage.mjs';
 export { OrbitReader } from './reader.mjs';
 
-const lifetime = 30 * 86400;
+const lifetime = 7 * 86400;
 const encoder = new TextEncoder();
 const routes = new Map([
   ['GET /api/workspace', 'workspace'],
@@ -21,23 +22,40 @@ const routes = new Map([
   ['POST /api/library/restore', 'library'],
 ]);
 
-function login(status = 200, message = '', info = {}) {
+async function login(key, status, message, info, change = false) {
   const entry =
     info.bound && info.configured ? '<a href="/auth/dingtalk/start">钉钉扫码或授权登录</a>' : '';
-  const page = info.bound
-    ? loginPage
-        .replace(/<form[\s\S]*?<\/form>/, '')
-        .replace('登录个人工作台', '登录工作台')
-        .replace(
-          '在电脑和手机上查看项目、需求和代码工具库。',
-          info.configured ? '使用已开通的企业钉钉账号登录。' : '请联系部署管理员恢复企业配置。',
-        )
-    : loginPage;
-
-  return new Response(page.replace('{{message}}', message).replace('{{ding}}', entry), {
-    status,
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
-  });
+  const prompt = info.bound
+    ? info.configured
+      ? '请使用已开通的企业钉钉账号。'
+      : '请联系管理员恢复企业配置。'
+    : info.setup
+      ? '请用一次性凭证设置账号，原有项目和数据会保留。'
+      : change
+        ? '临时密码仅用于本次设置。'
+        : '登录后继续查看项目、任务和信息中心。';
+  let page = loginPage
+    .replace('{{title}}', info.setup ? '设置管理员' : change ? '设置新密码' : '登录个人工作台')
+    .replace('{{prompt}}', prompt)
+    .replace('{{ding}}', entry)
+    .replace('{{message}}', () =>
+      message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    );
+  if (info.bound || status === 503) page = page.replace(/<form[\s\S]*?<\/form>/, '');
+  else {
+    const c = await challenge(key);
+    page = page
+      .replace('{{nonce}}', c.nonce)
+      .replace('{{image}}', c.image)
+      .replace('{{submit}}', info.setup ? '设置并登录' : change ? '更新密码并登录' : '登录')
+      .replace('{{name}}', info.setup ? '管理员账号' : '账号')
+      .replace('{{password}}', info.setup ? '设置密码' : change ? '临时密码' : '密码')
+      .replace('{{auto}}', info.setup ? 'new-password' : 'current-password');
+    if (!info.setup) page = page.replace(/<!--setup-->[\s\S]*?<!--endsetup-->/, '');
+    if (!change) page = page.replace(/<!--change-->[\s\S]*?<!--endchange-->/, '');
+    if (!(info.setup || change)) page = page.replace(/<!--confirm-->[\s\S]*?<!--endconfirm-->/, '');
+  }
+  return new Response(page, { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 function locked(status) {
@@ -47,36 +65,6 @@ function locked(status) {
 async function equalKeys(a, b) {
   const digest = (s) => crypto.subtle.digest('SHA-256', encoder.encode(s));
   return crypto.subtle.timingSafeEqual(await digest(a), await digest(b));
-}
-
-// The login key never travels back to the client. Rotating it invalidates all sessions.
-async function signature(key, host, unsigned) {
-  const hmac = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(key),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const bytes = await crypto.subtle.sign(
-    'HMAC',
-    hmac,
-    encoder.encode('orbit-v1|' + host + '|' + unsigned),
-  );
-  return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join('');
-}
-
-async function valid(request, name, key, host) {
-  const cookie = (request.headers.get('Cookie') || '')
-    .split(';')
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(name + '='));
-  const token = cookie?.slice(name.length + 1);
-  if (!token || !/^\d{13}\.[a-f0-9-]{36}\.[a-f0-9]{64}$/.test(token)) return false;
-  const [expires, nonce, mac] = token.split('.');
-  if (Number(expires) <= Date.now()) return false;
-  const expected = await signature(key, host, expires + '.' + nonce);
-  return crypto.subtle.timingSafeEqual(encoder.encode(mac), encoder.encode(expected));
 }
 
 const hub = (env) => env.SPACES.getByName('org-v2');
@@ -102,11 +90,7 @@ function redirect(location, set) {
 }
 async function payload(request, limit) {
   const n = Number(request.headers.get('Content-Length'));
-  if (
-    !n ||
-    n > limit ||
-    request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json'
-  )
+  if (!n || n > limit || request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json')
     throw new Problem(400, '请求格式错误。');
   try {
     return await request.json();
@@ -132,7 +116,7 @@ async function events(request, env, url, c) {
     return locked(403);
   }
 }
-async function handle(request, env) {
+async function handle(request, env, trace) {
   const url = new URL(request.url),
     path = url.pathname,
     method = request.method;
@@ -148,21 +132,41 @@ async function handle(request, env) {
   if ((origin || (method !== 'GET' && method !== 'HEAD')) && origin !== url.origin) return locked(403);
   // A form POST or OAuth redirect drops the fragment. Remember only known workspace tabs.
   if (path === '/login-route.js' && method === 'GET') {
-    return new Response(`try {
+    return new Response(
+      `try {
       if (['#tasks','#library','#reader','#rules'].includes(location.hash))
         sessionStorage.setItem('orbit.afterLogin',location.hash);
       else if (location.pathname === '/') sessionStorage.removeItem('orbit.afterLogin');
-    } catch {}`, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } });
+    } catch {}
+    const refresh=document.getElementById('refresh');
+    if(refresh) refresh.onclick=async()=>{
+      refresh.disabled=true;
+      try {
+        const response=await fetch('/captcha',{cache:'no-store'});
+        if(!response.ok) throw Error();
+        const c=await response.json();
+        document.getElementById('nonce').value=c.nonce;
+        document.getElementById('picture').src=c.image;
+        document.getElementById('captcha').value='';
+        document.getElementById('captcha').focus();
+      } catch {document.querySelector('[role=alert]').textContent='暂时无法获取验证码，请稍后重试。';}
+      finally {refresh.disabled=false;}
+    };`,
+      { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } },
+    );
   }
   const key = env.ORBIT_KEY;
   if (typeof key !== 'string' || key.trim().length < 24 || (!local && key.startsWith('local-only-'))) {
-    return path.startsWith('/api/') ? locked(503) : login(503, '尚未配置个人登录码。');
+    return path.startsWith('/api/') ? locked(503) : login('', 503, '服务尚未配置，请联系管理员。', {});
   }
   const value = cookie(request, name);
-  const token = {
-    owner: value ? await valid(request, name, key, url.host) : false,
-    hash: value ? await digest(value) : '',
-  };
+  const token = { hash: value ? await digest(value) : '' };
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (path === '/captcha' && method === 'GET') {
+    if (!(await env.LOGIN_LIMIT.limit({ key: 'image:' + ip })).success) return locked(429);
+    return Response.json(await challenge(key));
+  }
+  const source = async () => (await mac(key, 'origin|' + ip)).slice(0, 12);
   const authorizeKey = async () => {
     const { success } = await env.LOGIN_LIMIT.limit({
       key: request.headers.get('CF-Connecting-IP') || 'local',
@@ -179,14 +183,33 @@ async function handle(request, env) {
   };
   const issue = (raw, seconds) => name + '=' + raw + '; Max-Age=' + seconds + flags;
   if (path === '/session' && method === 'POST') {
-    const info = await org(env, 'info');
-    if (info.bound) return login(403, '已改用钉钉登录。', info);
-    if (!(await authorizeKey())) return login(401, '登录码有误，请重新输入。', info);
-    const unsigned = Date.now() + lifetime * 1000 + '.' + crypto.randomUUID();
-    return redirect('/', [issue(unsigned + '.' + (await signature(key, url.host, unsigned)), lifetime)]);
+    const src = await source();
+    if (!(await env.LOGIN_LIMIT.limit({ key: ip })).success) {
+      await org(env, 'limited', { src });
+      return login(key, 429, '请求过多，请稍后再试。', await org(env, 'info'));
+    }
+    if (
+      request.headers.get('Content-Type')?.split(';')[0] !== 'application/x-www-form-urlencoded' ||
+      !request.headers.has('Content-Length') ||
+      Number(request.headers.get('Content-Length')) > 8192
+    )
+      return locked(400);
+    const form = new URLSearchParams(await request.text());
+    const raw = crypto.randomUUID() + crypto.randomUUID();
+    const result = await org(env, 'login', {
+      src,
+      hash: await digest(raw),
+      proof: await verifyChallenge(key, form),
+      body: Object.fromEntries(
+        ['username', 'password', 'setup', 'confirm', 'next'].map((k) => [k, form.get(k) || '']),
+      ),
+    });
+    if (result.code !== 200)
+      return login(key, result.code, result.error, await org(env, 'info'), result.change);
+    return redirect('/', [issue(raw, lifetime)]);
   }
   if (path === '/session' && method === 'DELETE') {
-    if (value) await org(env, 'logout', { token });
+    if (value) await org(env, 'logout', { token, src: await source() });
     return new Response(null, { status: 204, headers: { 'Set-Cookie': issue('', 0) } });
   }
   if (
@@ -195,16 +218,15 @@ async function handle(request, env) {
   ) {
     if (!c) return locked(404);
     const bind = method === 'POST';
-    if (bind && !(await authorizeKey())) return login(401, '登录码不正确，未绑定。');
+    if (bind && !(await authorizeKey()))
+      return login(key, 401, '登录码不正确，未绑定。', await org(env, 'info'));
     const { success } = await env.LOGIN_LIMIT.limit({
       key: 'ding:' + (request.headers.get('CF-Connecting-IP') || 'local'),
     });
     if (!success) return locked(429);
     const state = crypto.randomUUID();
     await org(env, 'start', { token, bind, state: await digest(state) });
-    return redirect(authorize(c, url.origin, state), [
-      flow + '=' + state + '; Max-Age=300' + oauthFlags,
-    ]);
+    return redirect(authorize(c, url.origin, state), [flow + '=' + state + '; Max-Age=300' + oauthFlags]);
   }
   if (path === callback && method === 'GET') {
     const info = await org(env, 'info');
@@ -229,7 +251,7 @@ async function handle(request, env) {
         flow + '=; Max-Age=0' + oauthFlags,
       ]);
     } catch (err) {
-      return login(403, err instanceof Problem ? err.message : '授权未完成，请重试。', info);
+      return login(key, 403, err instanceof Problem ? err.message : '授权未完成，请重试。', info);
     }
   }
   if (path.startsWith('/api/') && !value) return locked(401);
@@ -242,13 +264,51 @@ async function handle(request, env) {
   const { uid } = value ? await org(env, 'session', { token }) : {};
   if (!uid) {
     if (method === 'GET' && ['/', '/index.html', '/session'].includes(path))
-      return login(200, '', await org(env, 'info'));
+      return login(key, 200, '', await org(env, 'info'));
     return locked(401);
   }
   if (path.startsWith('/api/')) {
     if (expected && expected !== uid) return locked(401);
     // A tab left open across account changes must never read the next user's private data.
     if ((path === '/api/tasks' || path === '/api/dev-rules') && expected !== uid) return locked(401);
+    const tracked =
+      method !== 'GET' ||
+      path.endsWith('/backups') ||
+      path === '/api/team/history' ||
+      url.searchParams.has('export') ||
+      path === '/api/journal';
+    if (tracked) {
+      trace.uid = uid;
+      trace.src = await source();
+      trace.method = method;
+      trace.path = path;
+      if (method === 'GET' && url.searchParams.get('export') === '1') trace.verb = 'export';
+    }
+    if (path === '/api/accounts' && method === 'POST') {
+      if (expected !== uid) return locked(401);
+      if (!(await env.LOGIN_LIMIT.limit({ key: 'account:' + ip })).success) return locked(429);
+      const body = await payload(request, 4096);
+      const result = await org(env, 'accounts', { body, token, src: trace.src });
+      if (result.error)
+        return Response.json(
+          { error: result.error },
+          { status: result.code === 401 ? 403 : result.code },
+        );
+      return Response.json(result, { headers: result.logout ? { 'Set-Cookie': issue('', 0) } : {} });
+    }
+    if (path === '/api/journal' && method === 'GET') {
+      if (expected !== uid) return locked(401);
+      const get = (k) => url.searchParams.get(k);
+      return Response.json(
+        await org(env, 'journal', {
+          token,
+          category: get('category'),
+          q: get('q'),
+          before: get('before'),
+          day: get('day'),
+        }),
+      );
+    }
     if (path === '/api/reader') {
       if (expected !== uid) return locked(401);
       const headers = new Headers(request.headers);
@@ -269,7 +329,7 @@ async function handle(request, env) {
       return Response.json(await org(env, 'sync', { token }));
     if (method === 'POST' && ['/api/team/project', '/api/team/manage'].includes(path)) {
       const body = await payload(request, 256000);
-      return Response.json(await org(env, path.split('/').at(-1), { token, body }));
+      return Response.json(await org(env, path.split('/').at(-1), { token, body, src: trace.src }));
     }
     const kind = routes.get(method + ' ' + path);
     if (!kind) return locked(404);
@@ -293,19 +353,31 @@ async function handle(request, env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    if (configuration(env)) ctx.waitUntil(org(env, 'cron'));
+    ctx.waitUntil(org(env, 'cron'));
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    const trace = {};
     let result;
     try {
-      result = await handle(request, env);
+      result = await handle(request, env, trace);
     } catch (e) {
       result =
         e instanceof Problem
           ? Response.json({ status: e.status, error: e.message }, { status: e.status })
           : locked(500);
     }
+    if (
+      trace.uid &&
+      (!result.ok || !['/api/team/project', '/api/team/manage', '/api/accounts'].includes(trace.path))
+    ) {
+      trace.verb = result.headers.get('X-Orbit-Operation') || trace.verb;
+      const revision = result.headers.get('X-Orbit-Saved');
+      if (revision && /^\d+$/.test(revision)) trace.revision = revision;
+      ctx.waitUntil(org(env, 'activity', { ...trace, code: result.status }));
+    }
     const response = new Response(result.body, result);
+    response.headers.delete('X-Orbit-Operation');
+    response.headers.delete('X-Orbit-Saved');
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Frame-Options', 'DENY');
     response.headers.set('X-Content-Type-Options', 'nosniff');

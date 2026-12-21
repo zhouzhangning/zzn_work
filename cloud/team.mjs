@@ -189,7 +189,7 @@ export function manage(s, uid, op) {
       d = dept(s, c.id);
     requireThat(c.id !== OWNER && !!(u || d) && !u?.left);
     if (op.kind === 'grant') {
-      requireThat(s.synced, 409, '请先完成钉钉通讯录同步。');
+      requireThat(s.synced || (s.passwords && !s.bound), 409, '请先完成组织设置。');
       const p = s.projects.find((p) => p.id === c.p);
       requireThat(p && (u ? [-1, 0, 1, 2, 3] : [-1, 1, 2]).includes(c.level));
       if (s.partial) requireThat(c.level === 0 || (d && c.level === -1), 409, '需先完成通讯录核对。');
@@ -219,7 +219,7 @@ export function manage(s, uid, op) {
       summary.push(u.name + ' · ' + previous + ' → ' + (c.status === 'active' ? '已开通' : '已停用'));
     }
   }
-  return { revoke, summary: summary.join('、') };
+  return { revoke, details: summary };
 }
 export function teamView(s, uid, read, events, config) {
   const admin = uid === OWNER;
@@ -265,6 +265,7 @@ export function teamView(s, uid, read, events, config) {
         problem: s.problem || '',
       }
     : { users, projects: visible, grants: [], depts: [] };
+  safe.passwords = !!s.passwords && !s.bound;
   return { admin, uid, s: safe, teams, version: s.version };
 }
 export function newId(prefix) {

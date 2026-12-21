@@ -192,7 +192,8 @@ async function setup(t, c) {
       body,
       redirect: 'manual',
     });
-  const sign = () => call('/session', '', 'POST', new URLSearchParams({ key }));
+  const {signForm} = await import('./signin.mjs');
+  const sign = async () => call('/session', '', 'POST', await signForm(key));
   const response = await sign();
   assert.equal(response.status, 303);
   const token = response.headers.get('set-cookie').split(';')[0];
@@ -228,7 +229,7 @@ test('a real Workers runtime saves team projects separately, handles retry and r
         changes: [{ id: 'all', p: id, level: 2, deep: true }],
       })
     ).status,
-    409,
+    200,
   );
   assert.equal(team.teams.length, 1);
   assert.equal(team.teams[0].name, '团队测试');
@@ -237,7 +238,7 @@ test('a real Workers runtime saves team projects separately, handles retry and r
     (
       await api('team/manage', token, {
         kind: 'status',
-        version: team.version,
+        version: team.version + 1,
         changes: [{ id: OWNER, status: 'disabled' }],
       })
     ).status,

@@ -164,7 +164,7 @@ export class DevRules {
       requireThat(typeof x.requestId === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(x.requestId));
       const hash = await digest(raw);
       const result = this.space.ctx.storage.transactionSync(() => this.change(account, x, hash));
-      return Response.json(result);
+      return Response.json(result,{headers:{'X-Orbit-Operation':x.op}});
     } catch (err) {
       if (err instanceof Problem) return Response.json({ error: err.message }, { status: err.status });
       throw err;
