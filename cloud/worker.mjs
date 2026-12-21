@@ -249,7 +249,7 @@ async function handle(request, env, trace) {
   if (path === '/login-route.js' && method === 'GET') {
     return new Response(
       `try {
-      if (['#tasks','#library','#reader','#rules'].includes(location.hash))
+      if (['#tasks','#library','#reports','#reader','#rules'].includes(location.hash))
         sessionStorage.setItem('orbit.afterLogin',location.hash);
       else if (location.pathname === '/') sessionStorage.removeItem('orbit.afterLogin');
     } catch {}
@@ -438,6 +438,13 @@ async function handle(request, env, trace) {
         return key ? Response.json({ key }) : locked(503);
       }
       if (method !== 'GET') return locked(405);
+      if (url.search) {
+        if (url.search.length > 128 || [...url.searchParams].length !== 1) return locked(400);
+        const params = url.searchParams;
+        if (params.get('view') === 'events') return Response.json(await reports(env, 'events'));
+        if (params.has('id')) return Response.json(await reports(env, 'history', { id: params.get('id') }));
+        return locked(400);
+      }
       const { items } = await reports(env, 'list');
       return Response.json({ items, configured: !!key });
     }

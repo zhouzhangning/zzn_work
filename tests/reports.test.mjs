@@ -25,10 +25,10 @@ async function app(t, token) {
     });
     assert.equal(res.status, 303);
     const Cookie = res.headers.get('set-cookie').split(';')[0];
-    return (path = '', headers = {}) => server.fetch('/api/reports' + path, {
-      method: path ? 'POST' : 'GET',
+    return (path = '', headers = {}, method = path === '/key' ? 'POST' : 'GET') => server.fetch('/api/reports' + path, {
+      method,
       headers: { Cookie, Origin: url.origin, 'X-Orbit': 'personal-v1', 'X-Orbit-Account': 'u0', ...headers },
-      ...(path && { body: '{}' }),
+      ...(method === 'POST' && { body: '{}' }),
     });
   };
   return { server, post, login, key };
@@ -40,8 +40,9 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
   assert.equal((await server.fetch(endpoint)).status, 405);
   assert.equal((await post(report, { Authorization: '' })).status, 401);
   assert.equal((await post(report, { Authorization: 'Bearer ' + key })).status, 401);
-  for (const path of ['/api/reports', '/api/reports/key']) {
-    assert.equal((await server.fetch(path, { headers: { Authorization: 'Bearer ' + token } })).status, 401);
+  const unknown = '?id=' + crypto.randomUUID();
+  for (const path of ['', '/key', '?view=events', unknown]) {
+    assert.equal((await server.fetch('/api/reports' + path, { headers: { Authorization: 'Bearer ' + token } })).status, 401);
   }
   assert.equal((await post(report, { 'Content-Type': 'text/plain' })).status, 415);
   assert.equal((await post('{')).status, 400);
@@ -52,9 +53,17 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
     assert.equal((await post(body)).status, 422);
 
   const owner = await login();
-  assert.equal((await owner('', { 'X-Orbit-Account': 'u1' })).status, 401);
+  for (const path of ['', '?view=events', unknown]) {
+    assert.equal((await owner(path, { 'X-Orbit-Account': 'u1' })).status, 401);
+    assert.equal((await owner(path, { 'X-Orbit': '' })).status, 403);
+    assert.equal((await owner(path, {}, 'POST')).status, 405);
+  }
+  for (const query of ['?id=', '?id=bad', '?id=123&view=events', '?view=all', '?extra=1',
+    '?view=events&view=events', unknown + '&id=bad', '?id=' + 'a'.repeat(200)])
+    assert.equal((await owner(query)).status, 400, query);
   assert.equal((await owner('/key', { Origin: 'https://example.org' })).status, 403);
   assert.deepEqual(await (await owner()).json(), { configured: true, items: [] });
+  assert.deepEqual(await (await owner(unknown)).json(), { items: [] });
   const credential = await owner('/key');
   assert.match(credential.headers.get('cache-control'), /no-store/);
   assert.equal((await credential.json()).key === token, true);
@@ -72,6 +81,21 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
   assert.equal(row.detail, '~/app/main.js');
   assert.equal(row.product, report.product);
   assert.ok(row.firstAt <= row.lastAt);
+  const feed = await owner('?view=events');
+  assert.match(feed.headers.get('cache-control'), /no-store/);
+  const { items } = await feed.json();
+  assert.equal(items.length, 2);
+  assert.equal(typeof items[0].eventId, 'string');
+  assert.notEqual(items[0].eventId, items[1].eventId);
+  assert.deepEqual(items, [
+    { id: row.id, eventId: items[0].eventId, at: row.lastAt, message: row.message, legacy: false },
+    { id: row.id, eventId: items[1].eventId, at: row.firstAt, message: report.message, legacy: false },
+  ]);
+  const history = await owner('?id=' + row.id);
+  assert.match(history.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await history.json(), {
+    items: [{ ...items[0], detail: row.detail }, { ...items[1], detail: '' }],
+  });
 });
 
 test('missing upload key disables ingestion without blocking existing workspace login', async t => {
@@ -80,4 +104,5 @@ test('missing upload key disables ingestion without blocking existing workspace 
   const owner = await login();
   assert.equal((await owner('/key')).status, 503);
   assert.deepEqual(await (await owner()).json(), { configured: false, items: [] });
+  assert.deepEqual(await (await owner('?view=events')).json(), { items: [] });
 });

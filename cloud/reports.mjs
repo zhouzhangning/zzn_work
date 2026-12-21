@@ -1,6 +1,8 @@
 // Runs in one dedicated object, independent of versioned workspace documents.
 const day = 86400000;
 const maxGroups = 150;
+const maxSamples = 5;
+const groupId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const lengths = { product: 64, version: 32, code: 64, message: 320, module: 64, detail: 2048 };
 const required = ['product', 'version', 'code', 'message'];
 const rejected = (status, error) => ({ ok: false, status, error });
@@ -34,9 +36,24 @@ export class Reports {
     this.run('CREATE TABLE IF NOT EXISTS report_limits (k TEXT PRIMARY KEY, bucket INTEGER, n INTEGER)');
     this.run('CREATE TABLE IF NOT EXISTS reports (' +
       'seq INTEGER PRIMARY KEY, id TEXT, product TEXT, version TEXT, code TEXT, module TEXT, ' +
-      'message TEXT, detail TEXT, count INTEGER, firstAt INTEGER, lastAt INTEGER, ' +
+      'message TEXT, detail TEXT, count INTEGER, firstAt INTEGER, lastAt INTEGER, legacy INTEGER NOT NULL DEFAULT 1, ' +
       'UNIQUE(product,version,code,module))');
+    // V1 retained only the latest sample. Its count cannot reconstruct any older events.
+    if (!this.run('PRAGMA table_info(reports)').toArray().some((col) => col.name === 'legacy'))
+      this.run('ALTER TABLE reports ADD COLUMN legacy INTEGER NOT NULL DEFAULT 1');
     this.run('CREATE INDEX IF NOT EXISTS report_expiry ON reports(lastAt)');
+    this.run('CREATE UNIQUE INDEX IF NOT EXISTS report_ids ON reports(id)');
+    // Keep the newest sample in reports, and only earlier samples in report_history.
+    this.run('CREATE TABLE IF NOT EXISTS report_history (' +
+      'id TEXT NOT NULL REFERENCES reports(id) ON DELETE CASCADE, seq INTEGER NOT NULL, ' +
+      'at INTEGER NOT NULL, message TEXT NOT NULL, detail TEXT NOT NULL, legacy INTEGER NOT NULL, ' +
+      'PRIMARY KEY(id,seq)) WITHOUT ROWID');
+    this.run('CREATE INDEX IF NOT EXISTS report_history_expiry ON report_history(at)');
+  }
+
+  prune(cutoff) {
+    this.run('DELETE FROM report_history WHERE at<=?', cutoff);
+    this.run('DELETE FROM reports WHERE lastAt<=?', cutoff);
   }
 
   execute(op, x = {}) {
@@ -52,8 +69,24 @@ export class Reports {
         ).toArray();
         return { ok: true, value: { items } };
       }
+      if (op === 'events' || op === 'history') {
+        const byId = op === 'history';
+        if (byId && (typeof x?.id !== 'string' || !groupId.test(x.id)))
+          return rejected(400, '问题报告编号无效。');
+        const fields = byId ? ',detail' : '';
+        const filter = byId ? ' AND id=?' : '';
+        const args = byId ? [cutoff, x.id.toLowerCase()] : [cutoff];
+        const items = this.run(
+          'SELECT id,seq,lastAt AS at,message,legacy' + fields + ' FROM reports WHERE lastAt>?' + filter +
+          ' UNION ALL SELECT id,seq,at,message,legacy' + fields + ' FROM report_history WHERE at>?' + filter +
+          ' ORDER BY at DESC,seq DESC LIMIT ?', ...args, ...args, byId ? maxSamples : maxGroups * maxSamples,
+        ).toArray().map(({ seq, legacy, ...event }) => ({
+          ...event, eventId: event.id + ':' + seq, legacy: !!legacy,
+        }));
+        return { ok: true, value: { items } };
+      }
       if (op === 'prune') {
-        this.run('DELETE FROM reports WHERE lastAt<=?', cutoff);
+        this.prune(cutoff);
         this.run("DELETE FROM report_limits WHERE k!='day' AND bucket!=?", minute);
         return { ok: true, value: {} };
       }
@@ -80,15 +113,25 @@ export class Reports {
       );
 
       const { product, version, code, module, message, detail } = report;
-      this.run('DELETE FROM reports WHERE lastAt<=?', cutoff);
+      this.prune(cutoff);
+      this.run(
+        'INSERT INTO report_history(id,seq,at,message,detail,legacy) ' +
+        'SELECT id,seq,lastAt,message,detail,legacy FROM reports WHERE product=? AND version=? AND code=? AND module=?',
+        product, version, code, module,
+      );
       // A fresh sequence keeps even same-millisecond updates in receipt order.
       const value = this.run(
-        'INSERT INTO reports (id,product,version,code,module,message,detail,count,firstAt,lastAt) ' +
-        'VALUES(?,?,?,?,?,?,?,1,?,?) ON CONFLICT(product,version,code,module) DO UPDATE SET ' +
-        'seq=excluded.seq, message=excluded.message, detail=excluded.detail, ' +
+        'INSERT INTO reports (id,product,version,code,module,message,detail,count,firstAt,lastAt,legacy) ' +
+        'VALUES(?,?,?,?,?,?,?,1,?,?,0) ON CONFLICT(product,version,code,module) DO UPDATE SET ' +
+        'seq=excluded.seq, message=excluded.message, detail=excluded.detail, legacy=0, ' +
         'count=reports.count+1, lastAt=excluded.lastAt RETURNING id,count',
         crypto.randomUUID(), product, version, code, module, message, detail, now, now,
       ).one();
+      if (value.count > maxSamples)
+        this.run(
+          'DELETE FROM report_history WHERE id=? AND seq<=(SELECT seq FROM report_history ' +
+          'WHERE id=? ORDER BY seq DESC LIMIT 1 OFFSET ?)', value.id, value.id, maxSamples - 1,
+        );
       this.run('DELETE FROM reports WHERE seq <= (SELECT seq FROM reports ORDER BY seq DESC LIMIT 1 OFFSET ?)', maxGroups);
       return { ok: true, value };
     });
