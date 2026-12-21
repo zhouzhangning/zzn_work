@@ -226,6 +226,15 @@ export class OrbitReader extends DurableObject {
     this.run('CREATE TABLE IF NOT EXISTS reader(k TEXT PRIMARY KEY,v TEXT NOT NULL)');
     this.run('CREATE TABLE IF NOT EXISTS feed(id TEXT PRIMARY KEY,source TEXT NOT NULL)');
     this.run('CREATE TABLE IF NOT EXISTS articles(id TEXT,part INTEGER,data BLOB,PRIMARY KEY(id,part))');
+    // Old clients kept cleared feeds in the live table, consuming the quota forever.
+    const retired = this.sources().filter((s) => s.settings.gone === true);
+    if (retired.length) ctx.storage.transactionSync(() => {
+      const state = this.get('user');
+      this.archive(retired, state);
+      if (state) this.put('user', state);
+      this.put('version', this.get('version', 0) + 1);
+      this.tick();
+    });
   }
   get(k, fallback = null) {
     const row = this.run('SELECT v FROM reader WHERE k=?', k).toArray()[0];
@@ -260,13 +269,63 @@ export class OrbitReader extends DurableObject {
     for (let i = 0; i < bytes.length; i += 380000)
       this.run('INSERT INTO articles VALUES(?,?,?)', k, i, bytes.slice(i, i + 380000).buffer);
   }
-  tick() {
-    this.put('seq', this.get('seq', 0) + 1);
+  // A removed source keeps only the attribution of still-referenced articles.
+  // Its settings, endpoint and unreferenced history no longer occupy storage.
+  archive(removed, state) {
+    const keep = protectedIds(state);
+    const previous = this.read('@retired');
+    const retained = [];
+    const known = new Set();
+    const append = (source, items) => {
+      const rows = items.filter((item) => keep.has(item.id) && !known.has(item.id));
+      if (!rows.length) return;
+      for (const item of rows) known.add(item.id);
+      retained.push({ source, items: rows });
+    };
+    for (const { source, items } of previous) append(source, items);
+    if (!removed.length && previous.every((entry, i) => entry.items.length === retained[i]?.items.length))
+      return false;
+    const keys = new Set(removed.map((s) => s.id));
+    for (const { id, topic, name, color } of removed) {
+      append({ topic, name, color }, this.read(id));
+      this.run('DELETE FROM articles WHERE id=?', id);
+      this.run('DELETE FROM feed WHERE id=?', id);
+    }
+    if (state && keys.size)
+      for (const rule of [state.prefs, ...(state.custom || []).map((x) => x.q)])
+        if (rule?.source) rule.source = rule.source.split('|').filter((id) => !keys.has(id)).join('|');
+    if (retained.length) this.write('@retired', retained);
+    else this.run('DELETE FROM articles WHERE id=?', '@retired');
+    return true;
   }
-  view(since) {
+  usage() {
+    const sources = this.sources();
+    const ids = new Set();
+    const count = (items) => { for (const item of items) ids.add(item.id); };
+    for (const source of sources) count(this.read(source.id));
+    for (const group of this.read('@retired')) count(group.items);
+    count(this.read('@discover'));
+    const { bytes } = this.run(`
+      SELECT COALESCE((SELECT SUM(length(data)) FROM articles), 0)
+           + COALESCE((SELECT SUM(length(CAST(source AS BLOB))) FROM feed), 0)
+           + COALESCE((SELECT SUM(length(CAST(v AS BLOB))) FROM reader), 0) AS bytes
+    `).toArray()[0];
+    return { sources: sources.length, articles: ids.size, bytes, limit: 50 };
+  }
+  tick(content = true) {
+    const seq = this.get('seq', 0) + 1;
+    this.put('seq', seq);
+    if (content) this.put('feedSeq', seq);
+  }
+  view(since, feed, stateVersion) {
     const seq = this.get('seq', 0),
       version = this.get('version', 0);
     if (String(seq) === since) return { seq, same: true };
+    const feedSeq = this.get('feedSeq', 0);
+    if (String(feedSeq) === feed) {
+      if (String(version) === stateVersion) return { seq, same: true };
+      return { seq, version, feedSeq, stateOnly: true, initialized: !!this.get('uid'), state: this.get('user') };
+    }
     const records = this.sources(),
       sources = {},
       list = [];
@@ -280,9 +339,20 @@ export class OrbitReader extends DurableObject {
       }),
     );
     const known = new Set(blocks.map((t) => t.id));
+    for (const { source, items } of this.read('@retired')) {
+      const unique = items.filter((item) => !known.has(item.id));
+      if (!unique.length) continue;
+      const info = { ...source, id: '@retired' + list.length, retired: true };
+      list.push(info);
+      for (const item of merged([{ source: info, items: unique }])) {
+        known.add(item.id);
+        blocks.push({ ...item, retired: true });
+      }
+    }
     for (const item of this.read('@discover')) if (!known.has(item.id)) blocks.push(item);
     return {
       seq,
+      feedSeq,
       version,
       initialized: !!this.get('uid'),
       list,
@@ -457,13 +527,26 @@ export class OrbitReader extends DurableObject {
     const priorState = this.get('user');
     // Keep V2-only fields when an older open tab saves its V1 state.
     const state = cleanState(obj(x.state) && priorState ? { ...priorState, ...x.state } : x.state);
-    this.put('user', state);
-    const records = this.sources(),
-      table = new Map(records.map((s) => [s.id, s]));
     const updates = x.updates || [];
     requireThat(Array.isArray(updates) && updates.length <= 50);
+    const table = new Map(updates.length ? this.sources().map((s) => [s.id, s]) : []);
+    const removals = [];
+    // Free slots before processing additions, even when replacing a source at the cap.
     for (const change of updates) {
-      requireThat(obj(change) && obj(change.info));
+      requireThat(obj(change) && obj(change.info) && obj(change.settings));
+      requireThat(change.settings.gone == null || typeof change.settings.gone === 'boolean');
+      if (!change.settings.gone) continue;
+      const k = change.info.id;
+      requireThat(sourceKey(k));
+      if (table.has(k)) removals.push(table.get(k));
+      table.delete(k);
+    }
+    const keep = protectedIds(state);
+    const prune = [...protectedIds(priorState)].some((id) => !keep.has(id));
+    const archived = (removals.length || prune) && this.archive(removals, state);
+    this.put('user', state);
+    for (const change of updates) {
+      if (change.settings.gone) continue;
       const k = change.info.id,
         prior = table.get(k);
       const info = definition(k, change.info, change.settings, prior, this.env);
@@ -476,14 +559,7 @@ export class OrbitReader extends DurableObject {
       );
       requireThat(!catalog.some((t) => t.url === s.url && t.id !== k));
       requireThat(prior || table.size < 50, 422, '每个账号最多管理 50 个来源。');
-      if (cfg.gone) {
-        const ids = protectedIds(state);
-        this.write(
-          k,
-          this.read(k).filter((t) => ids.has(t.id)),
-        );
-        Object.assign(s, emptyFeed(), { lastNew: 0 });
-      } else if (s.local && !prior) {
+      if (s.local && !prior) {
         requireThat(local?.length && x.local.id === k);
         this.write(k, local);
         s.checked = s.success = Date.now();
@@ -504,7 +580,7 @@ export class OrbitReader extends DurableObject {
           }
         }
       } else s.next = 0;
-      if (!prior || cfg.gone) {
+      if (!prior) {
         const discovered = this.read('@discover');
         const protectedSet = protectedIds(state);
         const rest = discovered.filter((t) => t.paths[0][0] !== s.id || protectedSet.has(t.id));
@@ -514,15 +590,19 @@ export class OrbitReader extends DurableObject {
       table.set(k, s);
     }
     this.put('version', version + 1);
-    this.tick();
-    return { version: version + 1 };
+    const contentChanged = updates.length > 0 || archived;
+    this.tick(contentChanged);
+    return { version: version + 1, contentChanged };
   }
   async fetch(request) {
     try {
       const uid = request.headers.get('X-Reader-Uid');
       requireThat(uid && (!this.get('uid') || this.get('uid') === uid), 403);
-      if (request.method === 'GET')
-        return Response.json(this.view(new URL(request.url).searchParams.get('since')));
+      if (request.method === 'GET') {
+        const q = new URL(request.url).searchParams;
+        if (q.get('usage') === '1') return Response.json(this.usage());
+        return Response.json(this.view(q.get('since'), q.get('feed'), q.get('version')));
+      }
       requireThat(request.method === 'POST', 405);
       requireThat(
         Number(request.headers.get('Content-Length')) > 0 &&

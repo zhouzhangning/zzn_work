@@ -668,7 +668,7 @@
   .ix-heading h1 {
     font-size: 21px;
   }
-  .ix-private,
+  .ix-private:not(.ix-readonly),
   .ix-class,
   .ix-col .ix-time {
     display: none;

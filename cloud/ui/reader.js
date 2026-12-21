@@ -13,8 +13,8 @@ function createReader({ catalog, tags }, icoMap) {
     const op=value.split(':')[0];
     if (!canUse(6)) return false;
     if (op==='convert')return canUse(6,2)&&canUse(2,2);
-    if (['export','opml'].includes(op))return extra(0);
-    return canUse(6,2) || ['read','dismiss','reload','retry','section','all','home','layout','sort','load','topic','clear','view','front','filter','author','authors','query','smatch','group','collapse','return','about','resume','back','more','reset','reveal','unread','pageRead'].includes(op);
+    if (['export','opml','prefs'].includes(op)) return extra(0);
+    return canUse(6,2) || ['read','dismiss','reload','section','all','home','layout','sort','load','topic','clear','view','front','filter','author','query','smatch','group','collapse','return','about','resume','back','more','reset','reveal','unread'].includes(op);
   };
   const act = (id, label, ic = '', cls = 'btn', hint = '') =>
     !allowedReader(id)?'':`<button type="button" data-ix="${E(id)}" class="${cls}"${hint ? ' title="' + E(hint) + '" aria-label="' + E(hint) + '"' : ''}>${ic ? g(ic) : ''}${label}</button>`;
@@ -74,6 +74,7 @@ function createReader({ catalog, tags }, icoMap) {
     data = initial(),
     owner = '',
     seq = -1,
+    feedSeq = -1,
     version = 0,
     ready = false,
     reading = false,
@@ -95,11 +96,13 @@ function createReader({ catalog, tags }, icoMap) {
       ? '信息中心需核对'
       : !ready
         ? '正在读取订阅'
-        : saving || dirty()
-          ? '正在保存…'
-          : pending()
-            ? '正在更新来源…'
-            : '阅读记录已同步';
+        : !canUse(6,2)
+          ? L('仅查看 · 不保存阅读记录', 'Read only · Progress is not saved')
+          : saving || dirty()
+            ? '正在保存…'
+            : pending()
+              ? '正在更新来源…'
+              : '阅读记录已同步';
   const post = (x) => api('reader', 'POST', JSON.stringify(x));
   function snapshot() {
     const state = Object.fromEntries(Object.keys(defaults()).map((k) => [k, data[k]]));
@@ -158,6 +161,7 @@ function createReader({ catalog, tags }, icoMap) {
     fields.read = [...read];
     Object.assign(data, fields, { list: [...list.values()], sources: res.sources, blocks: res.blocks });
     seq = res.seq;
+    feedSeq = res.feedSeq ?? -1;
     version = res.version;
     previous = snapshot();
     ready = true;
@@ -171,7 +175,8 @@ function createReader({ catalog, tags }, icoMap) {
     const uid = owner,
       at = version;
     try {
-      let res = await api('reader?since=' + seq);
+      const cursor = ready && !force && feedSeq >= 0 ? '&feed=' + feedSeq + '&version=' + at : '';
+      let res = await api('reader?since=' + seq + cursor);
       if (canUse(6,2) && !res.initialized && !res.same) res = await post({ op: 'setup', starters: true });
       if (
         uid !== owner ||
@@ -179,7 +184,9 @@ function createReader({ catalog, tags }, icoMap) {
         (!force && (at !== version || saving || dirty() || dialog.open))
       )
         return;
+      seq = res.seq;
       if (!res.same) {
+        if (res.stateOnly) res = { ...res, list: data.list, blocks: data.blocks, sources: data.sources };
         hydrate(res, force);
         redraw();
       } else if (day() !== renderDay || (Date.now() - dayClock > 60000 && window.scrollY < 90)) redraw();
@@ -226,7 +233,9 @@ function createReader({ catalog, tags }, icoMap) {
         if (uid !== owner) return;
         version = out.version;
         previous = current;
-        changed ||= updates.length > 0;
+        // Only a content response can advance feedSeq. A publisher may have
+        // delivered new articles between our last poll and this save.
+        changed ||= out.contentChanged || updates.length > 0;
         problem = '';
         if (attachment === local) local = null;
         for (const t of updates) delete tickets[t.info.id];
@@ -294,7 +303,7 @@ function createReader({ catalog, tags }, icoMap) {
   const pref = () => S().prefs,
     src = (id) => S().list.find((v) => v.id === id),
     conf = (id) => S().sources[id],
-    subs = () => S().list.filter((t) => conf(t.id)),
+    subs = () => S().list.filter((t) => conf(t.id) && !conf(t.id).gone),
     row = (id) => S().blocks.find((t) => t.id === id);
   const has = (name, id) => S()[name].includes(id);
   const flip = (name, id) => {
@@ -391,7 +400,7 @@ function createReader({ catalog, tags }, icoMap) {
           ? !saved.has(t.id)
           : v.section === 'later'
             ? !later.has(t.id)
-            : t.explore || !visiblePaths(t).length
+            : t.explore || (!t.retired && !visiblePaths(t).length)
       )
         return false;
       if (v.section === 'people' && (!t.author || (!data.allAuthors && !has('follow', t.author))))
@@ -753,7 +762,7 @@ function createReader({ catalog, tags }, icoMap) {
       u = S();
     const counts = tags.map(() => 0);
     for (const t of u.blocks)
-      if (eligibleForFeed(t) && visiblePaths(t).length) for (const n of topics(t)) counts[n]++;
+      if (eligibleForFeed(t) && (t.retired || visiblePaths(t).length)) for (const n of topics(t)) counts[n]++;
     return `<div class="ix-rail"><div class="cap apart">我的视图 ${mini('blankview', 'Plus', '新建视图')}</div>
  ${u.custom.map((c) => act('view:' + c.id, `<span class="clip">${E(c.name)}</span>`, 'LayoutList', 'nav shortcut ' + (v.view === c.id && u.pane === 'read' ? 'on' : ''))).join('')}
  ${tags
@@ -770,7 +779,7 @@ function createReader({ catalog, tags }, icoMap) {
   const sourceHead = () =>
     `${act('manage', '来源管理', 'Settings2', 'btn ix-manage')}${act('add', '添加来源', 'Plus', 'btn primary')}`;
   const head = (name, buttons) =>
-    `<div class="ix-heading"><div class="ix-hgroup"><h1>${E(name)}</h1><span class="ix-private">${g('LockKeyhole', 13)}仅自己可见</span></div><div class="ix-tools">${buttons}</div></div>`;
+    `<div class="ix-heading"><div class="ix-hgroup"><h1>${E(name)}</h1><span class="ix-private${canUse(6,2) ? '' : ' ix-readonly'}">${g('LockKeyhole', 13)}${canUse(6,2) ? L('仅自己可见', 'Private') : L('仅查看', 'Read only')}</span></div><div class="ix-tools">${buttons}</div></div>`;
   const chipsActive = (v) =>
     [
       [v.topic !== '' ? '专题 · ' + tags[v.topic] : '', 'topic'],
@@ -1111,8 +1120,9 @@ function createReader({ catalog, tags }, icoMap) {
     const u = S(),
       id = t.id,
       p = visiblePaths(t);
-    if (u.pane === 'read' && pageRows.some((item) => item.id === id)) u.positions[positionKey()] = id;
-    if (!has('read', id)) {
+    const editable = canUse(6,2);
+    if (editable && u.pane === 'read' && pageRows.some((item) => item.id === id)) u.positions[positionKey()] = id;
+    if (editable && !has('read', id)) {
       u.read.push(id);
       u.unreadIds = u.unreadIds.filter((x) => x !== id);
       render();
@@ -1144,7 +1154,9 @@ function createReader({ catalog, tags }, icoMap) {
         t.desc ? `<p class="ix-text">${E(t.desc)}</p>` : '',
         `<div class="ix-flex"><h3>来源与收录</h3><span class="small">${p.length > 1 ? '按原文链接合并，只计一条' : t.kind === '播客' ? '按节目和单集 GUID 区分' : E(t.kind)}</span></div><div class="panel">${sources}</div>`,
         t.guid ? `<span class="small">原始标识　${E(t.guid)}</span>` : '',
-        `<label>私人笔记<textarea id="ix-note" maxlength="4000" rows="3" placeholder="记下值得跟进的想法…">${E(u.notes[id] || '')}</textarea></label>`,
+        editable
+          ? `<label>私人笔记<textarea id="ix-note" maxlength="4000" rows="3" placeholder="记下值得跟进的想法…">${E(u.notes[id] || '')}</textarea></label>`
+          : `<div><b>${L('私人笔记 · 仅查看', 'Private notes · Read only')}</b><p class="ix-text">${E(u.notes[id] || L('暂无笔记', 'No notes yet'))}</p></div>`,
         `<div class="ix-flex">${act('unreadOne:' + id, '标为未读', 'Mail', 'ix-back')}${t.explore ? '' : act('pin:' + id, has('pins', id) ? '取消优先' : '优先推荐', 'Star', 'ix-back')}${t.explore ? '' : act('less:' + id, has('less', id) ? '恢复精选资格' : '从精选隐藏', 'EyeOff', 'ix-back')}</div>`,
       ),
       link(url(t), t.kind === '播客' ? '节目主页' : '打开原文', 'btn') +
@@ -1152,7 +1164,9 @@ function createReader({ catalog, tags }, icoMap) {
       null,
       true,
     );
+    if (!editable) return;
     $('ix-note').oninput = (e) => {
+      if (!canUse(6,2)) return;
       u.notes[id] = e.target.value;
       saveSoon(600);
     };
@@ -1254,7 +1268,7 @@ function createReader({ catalog, tags }, icoMap) {
     return `${head('来源管理', act('back', '返回阅读', 'ArrowLeft', 'btn') + act('add', '添加来源', 'Plus', 'btn primary'))}
    <div class="ix-menu"><nav class="ix-tabs">${choices.map((n) => act('mg:' + n, n + ' <small>' + ls.filter((s) => matches(s, n)).length + '</small>', '', 'ix-tab ' + (active === n ? 'here' : ''))).join('')}</nav>
     <div class="ix-tools">${mini('smatch', 'Search', '搜索来源')}${act('opml', '导入导出', 'ArrowUpRight', 'quiet')}</div></div>
-   <div class="ix-toolbar"><span class="note">${u.sq ? act('unsq', E(u.sq) + g('X'), '', 'ix-pill') : pending() ? '正在更新来源…' : '最近检查 · ' + (stamp(Math.max(0, ...Object.values(u.sources).map((a) => a.checked || 0))) || '等待首次更新')}</span>${act('sync', '立即更新', 'RefreshCw', 'ix-link')}</div>
+   <div class="ix-toolbar"><span class="note">${L('来源名额', 'Sources')} ${ls.length}/50 · ${ls.length >= 50 ? '彻底移除来源可释放名额' : u.sq ? act('unsq', E(u.sq) + g('X'), '', 'ix-pill') : pending() ? '正在更新来源…' : '最近检查 · ' + (stamp(Math.max(0, ...Object.values(u.sources).map((a) => a.checked || 0))) || '等待首次更新')}</span>${act('sync', '立即更新', 'RefreshCw', 'ix-link')}</div>
    <section class="panel ix-source">${
      rs
        .map((s) => {
@@ -1271,7 +1285,7 @@ function createReader({ catalog, tags }, icoMap) {
   }
   function add() {
     const choices = S()
-      .list.filter((s) => s.type !== 'XML')
+      .list.filter((s) => !s.retired && s.type !== 'XML')
       .filter((s) => !conf(s.id) || conf(s.id).gone || conf(s.id).stopped);
     pop(
       '添加来源',
@@ -1407,7 +1421,7 @@ function createReader({ catalog, tags }, icoMap) {
         .join('') || '<p class="note">暂时没有可预览的内容。保存后可在来源管理中查看。</p>'
     }</div>`,
         a
-          ? `<div class="ix-flex">${act('tog:' + k, a.paused ? '恢复更新' : '暂停更新', a.paused ? 'Play' : 'Pause', 'ix-back')}${act('remove:' + k, '取消订阅', 'Archive', 'ix-red')}</div>`
+          ? `<div class="ix-flex">${act('tog:' + k, a.paused ? '恢复更新' : '暂停更新', a.paused ? 'Play' : 'Pause', 'ix-back')}${act('remove:' + k, L('停止或移除', 'Stop or remove'), 'Archive', 'ix-red')}</div>`
           : '',
       ),
       end(
@@ -1415,7 +1429,7 @@ function createReader({ catalog, tags }, icoMap) {
         a ? 'dismiss' : 'add',
       ),
       (f) => {
-        if (!c && subs().length >= 50) throw Error('最多可管理 50 个来源。');
+        if (!c && subs().length >= 50) throw Error('已用满 50 个名额，请在来源管理中彻底移除不需要的来源。');
         if (localRows && local) throw Error('请等待上次导入完成。');
         if (!f.name) throw Error('请输入来源名称。');
         if (!src(k)) u.list.push(s);
@@ -1448,6 +1462,11 @@ function createReader({ catalog, tags }, icoMap) {
     );
   }
   function files(opml) {
+    if (!canUse(6,2)) return pop(
+      '导出记录 · 仅查看',
+      stack(act('export', '导出 OPML 清单', 'Download'), act('prefs', '导出规则与阅读记录', 'FileJson')),
+      act('dismiss', '关闭'),
+    );
     pop(
       opml ? '导入与导出' : '本地订阅预览',
       stack(
@@ -1586,6 +1605,7 @@ function createReader({ catalog, tags }, icoMap) {
                 visiblePaths(t).length ||
                 has('saved', t.id) ||
                 has('later', t.id) ||
+                has('pins', t.id) ||
                 u.notes[t.id] ||
                 u.req[t.id],
             ),
@@ -1911,7 +1931,7 @@ function createReader({ catalog, tags }, icoMap) {
             more('customize', '自定义布局', 'LayoutGrid'),
             more('viewadd', v.view ? '编辑视图' : '保存为视图', 'LayoutList'),
             more('readall', '将当前结果标为已读', 'CheckCheck'),
-            more('opml', '导入导出', 'Download'),
+            more('opml', canUse(6,2) ? '导入导出' : '导出记录', 'Download'),
             more('about', '数据说明', 'FileText'),
           ),
         );
@@ -1963,15 +1983,16 @@ function createReader({ catalog, tags }, icoMap) {
         return say(c.paused ? '已暂停，历史仍可查看' : '已恢复更新设置');
       case 'remove':
         return pop(
-          '取消订阅',
+          L('停止或移除来源', 'Stop or remove source'),
           stack(
-            tip('默认停止后续更新并移出精选。保留的记录仍在全部更新中，想继续跟踪可恢复。'),
-            check('clear', '同时清除本来源的非收藏历史', false),
+            tip(E(s.name)),
+            tip(L('默认停止更新，保留历史和设置，仍占 1 个名额，可随时恢复。', 'Stopping keeps history and settings, uses one slot and can be undone.')),
+            check('clear', L('彻底移除来源并释放名额', 'Remove permanently and free a slot'), false),
           ),
-          end('确认取消', 'edit:' + id),
+          end(L('继续', 'Continue'), 'edit:' + id),
           (f) => {
             const stop = () => {
-              c.beforeHide = c.hide;
+              if (!c.stopped) c.beforeHide = c.hide;
               c.stopped = true;
               c.paused = true;
               c.hide = true;
@@ -1983,15 +2004,17 @@ function createReader({ catalog, tags }, icoMap) {
               return;
             }
             pop(
-              '确认清除历史',
+              L('彻底移除来源', 'Remove permanently'),
               tip(
-                '将从阅读列表移除此来源的历史，保留收藏和其他渠道的副本。已保存的笔记和关联需求会保留。此操作无法撤销。',
+                '清除来源设置及未标记的历史。收藏、稍后读、优先推荐、带笔记或关联需求的文章仍可在「全部更新」查看，其他来源的副本不受影响。此操作无法撤销。',
               ),
-              end('确认清除', 'edit:' + id),
+              end(L('确认移除', 'Confirm removal'), 'edit:' + id),
               () => {
                 stop();
                 c.gone = true;
-                say('已清除来源历史，收藏仍保留');
+                for (const rule of [u.prefs, ...u.custom.map((x) => x.q)])
+                  rule.source = rule.source.split('|').filter((key) => key !== id).join('|');
+                say('已移除来源，保留已标记的文章');
               },
             );
           },
