@@ -2,6 +2,8 @@ import { pbkdf2Sync, randomBytes, timingSafeEqual, createHash, scryptSync } from
 import { Buffer } from 'node:buffer';
 import { OWNER, ROOT, user, requireThat, newId } from './team.mjs';
 
+import { expired } from './permissions.mjs';
+
 const minute = 60000;
 const username = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
 const validName = (v) => /^[a-z0-9][a-z0-9._-]{2,31}$/.test(v);
@@ -35,9 +37,13 @@ export class Accounts {
   find(name) {
     return this.run('SELECT * FROM credentials WHERE login=?', name).toArray()[0];
   }
-  save(u, password, temporary = false) {
+  encode(password) {
     const salt = randomBytes(16).toString('hex');
     const verifier = prefix + hash(password, salt).toString('hex');
+    return { salt, verifier };
+  }
+  save(u, password, temporary = false) {
+    const { salt, verifier } = this.encode(password);
     this.run(
       'INSERT OR REPLACE INTO credentials VALUES(?,?,?,?,?)',
       u.id,
@@ -95,6 +101,14 @@ export class Accounts {
     const setup = !s.passwords;
     const limit = setup ? '#setup:' + src : validName(name) ? name : '#bad';
     if (this.blocked(limit)) return this.fail(src, 429, '尝试过多，请在 15 分钟后再试。', '账号冷却');
+    if (x.register) {
+      return this.org.registration.submit(
+        s,
+        name,
+        x,
+        validName(name) && validPassword(b.password, name) && b.password === b.confirm,
+      );
+    }
     let u;
     if (setup) {
       const target = this.org.env.ORBIT_SETUP_SHA256;
@@ -119,7 +133,10 @@ export class Accounts {
         b.password !== b.confirm ||
         b.password === b.setup
       )
-        return { code: 422, error: '请检查账号格式。密码需 5 至 128 位，两次输入须一致，不能与账号或设置凭证相同。' };
+        return {
+          code: 422,
+          error: '请检查账号格式。密码需 5 至 128 位，两次输入须一致，不能与账号或设置凭证相同。',
+        };
       u = user(s, OWNER);
       u.login = name;
       s.passwords = true;
@@ -128,6 +145,11 @@ export class Accounts {
       this.org.audit(u.name, '初始化管理员', name, '旧登录入口已关闭', { uid: u.id, src });
     } else {
       const record = this.find(name);
+      const application = !record && this.org.registration.find(name);
+      if (application) {
+        if (!this.check(application, b.password || '')) return this.attempt(limit, src);
+        return this.org.registration.status(s, application, x);
+      }
       u = record && user(s, record.uid);
       if (
         !this.check(record, b.password || '') ||
@@ -135,11 +157,17 @@ export class Accounts {
         (record.temporary && record.temporary < Date.now())
       )
         return this.attempt(limit, src, record?.uid);
+      if (expired(u))
+        return this.fail(src, 403, '账号已到期，请联系管理员续期。', '账号到期', name, u.id);
       if (record.temporary) {
         if (!b.next)
           return { code: 428, change: true, error: '请再次输入临时密码，并设置自己的新密码。' };
         if (!validPassword(b.next, name) || b.next !== b.confirm || b.next === b.password)
-          return { code: 422, change: true, error: '新密码需 5 至 128 位，不能与账号或临时密码相同，两次输入须一致。' };
+          return {
+            code: 422,
+            change: true,
+            error: '新密码需 5 至 128 位，不能与账号或临时密码相同，两次输入须一致。',
+          };
         this.save(u, b.next);
         this.org.audit(u.name, '首次改密', name, '临时密码已失效', { uid: u.id, src });
       }
@@ -171,7 +199,11 @@ export class Accounts {
         422,
         '检查账号及姓名格式。',
       );
-      requireThat(s.users.length < 500 && !this.find(login), 409, '该账号已使用或人数达到上限。');
+      requireThat(
+        s.users.length < 500 && !this.find(login) && !this.org.registration.find(login),
+        409,
+        '该账号已使用或人数达到上限。',
+      );
       u = {
         id: newId('u'),
         name: b.name.trim(),

@@ -216,7 +216,48 @@ const E = (s) =>
   );
 const I = (name, size = 17) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || ''}</svg>`;
+// Match the server's feature slots. Demo data stays local and separate.
+function canUse(slot, level=1) {
+  if (slot===5) return mine() && admin();
+  return !mine() || admin() || Number(teamState.rights?.m[slot]||0)>=level;
+}
+function extra(i) { return !mine() || admin() || teamState.rights?.extra?.[i]==='1' }
+function actionAllowed(action) {
+  if(!mine() || admin()) return true;
+  const [op,id]=action.split(':');
+  const quick=tab!==0 || canUse(0,2);
+  if(op==='page')return canUse(+id);
+  if (['demo','spaces'].includes(op) && teamState.rights?.plan!==-1) return false;
+  if(['admin','syncpage','versions','share','rights','restore','snapshots','snapshot','fork'].includes(op))return false;
+  if(['print','copyreport'].includes(op))return canUse(3,2)&&extra(0);
+  if(['data','download'].includes(op))return extra(0);
+  if(['new','log','edit','correct','reply'].includes(op))return canUse(1,2)&&quick;
+  if(['review','detail','scope','feed','todo','metric','locate','risk'].includes(op))return canUse(1);
+  if(op==='convert')return canUse(1,2)&&canUse(2,2)&&quick;
+  if(op==='ask')return canUse(2,id?1:2)&&(!!id||quick);
+  if(op==='rule')return canUse(8,['new','settings','save','delete','cancel'].includes(id)?2:1);
+  if(op==='task'){
+    if(id.startsWith('rules'))return canUse(8,id==='rulesExport'?1:2)&&(id!=='rulesExport'||extra(0));
+    if(!canUse(7))return false;
+    if(['workfile','json','export','part'].includes(id))return extra(0);
+    if(['open','reopen','close','help','list','filter','refresh','codex','copy','draft'].includes(id))return true;
+    if(id==='project')return canUse(1,2);
+    if(['create','tool','relink','import'].includes(id)&&!canUse(1))return false;
+    if(id==='publish'&&(!extra(1)||!canUse(1,2)))return false;
+    return canUse(7,2)&&quick;
+  }
+  if(op==='lib'){
+    if(!canUse(4))return false;
+    if(['backups','restore'].includes(id))return false;
+    if(id==='download')return extra(0);
+    if(['release','check','ship','accept','receipt'].includes(id)&&!extra(2))return false;
+    if(['link','project','ship'].includes(id)&&!canUse(1))return false;
+    return ['lib','tab','open','reload','copy','project','mode','filter','clear','clearSearch'].includes(id)||canUse(4,2);
+  }
+  return true;
+}
 function B(action, text, icon = '', cls = 'btn', hint = '') {
+  if (!actionAllowed(action)) return '';
   return `<button type="button" data-a="${action}" class="${cls}" ${hint ? 'title="' + E(hint) + '" aria-label="' + E(hint) + '"' : ''}>${icon ? I(icon, cls === 'ico' ? 17 : 16) : ''}${text}</button>`;
 }
 const ico = (a, i, h) => B(a, '', i, 'ico', h),
@@ -493,12 +534,12 @@ function frame() {
     `<div class="brand row">${logo}Orbit</div><div>${B('spaces', '<span class="square">' + I('Boxes', 15) + '</span><span class="grow" style="text-align:left">' + (mine() ? L('我的空间', 'My workspace') : L('演示空间', 'Demo workspace')) + '</span>' + I('ChevronsUpDown', 15), '', 'space')}
  ${B('search', L('搜索<span class="grow"></span><kbd>Ctrl K</kbd>', 'Search<span class="grow"></span><kbd>Ctrl K</kbd>'), 'Search', 'find')}
   ${[0, 1, ...(mine() ? [7, 8, 6] : []), 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
-  ${mine() && admin() ? B('admin', labels[5], 'Shield', 'nav ' + (tab === 5 ? 'on' : '')) : ''}
+  ${mine() && admin() ? B('admin', labels[5]+(teamState.reviewCount?' <span class="miniCount">'+teamState.reviewCount+'</span>':''), 'Shield', 'nav ' + (tab === 5 ? 'on' : '')) : ''}
  ${tab === 4 ? libUI.sidebar() : ''}
 ${
   tab === 6
     ? center.bar()
-    : ` <div class="cap apart">${L('进行中的项目', 'Active projects')} ${mine() && scope === 2 && !admin() ? '' : ico('new', 'Plus', L('新建项目', 'New project'))}</div>
+    : !canUse(1) ? '' : ` <div class="cap apart">${L('进行中的项目', 'Active projects')} ${mine() && scope === 2 && !admin() ? '' : ico('new', 'Plus', L('新建项目', 'New project'))}</div>
  ${
    ongoing()
      .slice(0, 9)
@@ -513,7 +554,7 @@ ${
    )
  }`
 }</div>
- <div class="leftbottom">${B('review', L('会议视图', 'Present'), 'Presentation', 'nav')}${B('data', L('数据与备份', 'Data & backups'), 'Database', 'nav')}<div class="saved row ${!readable || storageError ? 'urgent' : ''}">${I('HardDrive', 15)}${!readable || storageError ? L('存储不可用', 'Storage unavailable') : mine() ? (tab === 6 ? center.status() : tab === 4 ? libUI.storage() : backedUp ? (cloud ? L('云端已同步', 'Cloud save') : L('本机数据库', 'Local database')) + ' · v' + revision : L('需检查备份', 'Check backups')) : L('演示 · 浏览器', 'Demo · Browser')}</div></div>`;
+ <div class="leftbottom">${B('review', L('会议视图', 'Present'), 'Presentation', 'nav')}${B('data', mine()&&!admin()?L('导出数据','Export data'):L('数据与备份', 'Data & backups'), 'Database', 'nav')}<div class="saved row ${!readable || storageError ? 'urgent' : ''}">${I('HardDrive', 15)}${!readable || storageError ? L('存储不可用', 'Storage unavailable') : mine() ? (tab === 6 ? center.status() : tab === 4 ? libUI.storage() : backedUp ? (cloud ? L('云端已同步', 'Cloud save') : L('本机数据库', 'Local database')) + ' · v' + revision : L('需检查备份', 'Check backups')) : L('演示 · 浏览器', 'Demo · Browser')}</div></div>`;
   const dark = document.documentElement.classList.contains('dark');
   $('top').innerHTML =
     `<div class="row">${ico('menu', 'PanelLeft', L('展开或收起导航', 'Toggle sidebar'))}<span class="vline"></span><span class="faint hideM">${L('项目空间', 'Workspace')}</span><span class="hideM faint">${I('ChevronRight', 14)}</span><b>${labels[tab]}</b></div>
@@ -667,6 +708,13 @@ function todoHTML(list) {
 }
 const sorted = () => ongoing().sort((a, b) => (last(a).due || 'z').localeCompare(last(b).due || 'z'));
 function home() {
+  if (mine() && (!canUse(1) || (!scoped().length && !canUse(1,2)))) {
+    const links=[1,7,8,6,4,2,3].filter(i=>canUse(i));
+    return head(labels[0],'') + (canUse(7)?tasks.home():'')+
+      (links.length ? '<section class="panel"><div class="panelhead"><h2>'+L('我的功能','My tools')+'</h2></div><div class="entries">'+
+      links.map(i=>B('page:'+i,labels[i],navicons[i],'entry')).join('')+'</div></section>':
+      empty(L('暂无可用内容，请联系管理员分配权限。','Ask your administrator for access.')));
+  }
   if (mine() && scope === 2 && !scoped().length)
     return (
       head(L('项目概览', 'Project portfolio'), actions()) +
@@ -689,7 +737,7 @@ function home() {
       B('review', L('会议视图', 'Present'), 'Presentation', 'quiet hideM') + actions(),
     ) +
     metrics() +
-    (mine() && scope !== 2 ? tasks.home() : '') +
+    (mine() && canUse(7) && scope !== 2 ? tasks.home() : '') +
     timeline(ongoing()) +
     '<div class="bottom">' +
     section(L('最近进展', 'Recent updates'), 'feed', feedHTML(news().slice(0, 4))) +
@@ -790,7 +838,7 @@ function reportRows() {
         ],
       ]);
   }
-  if (!mine() || scope !== 2) libUI.appendReport(parts[0], week, stop);
+  if (canUse(4) && (!mine() || scope !== 2)) libUI.appendReport(parts[0], week, stop);
   return [
     L('项目周报', 'Weekly project report') + (mine() ? '' : L(' · 演示数据', ' · Sample data')),
     week + L(' 至 ', ' to ') + end + (stop < end ? L('　截至 ', '　As of  ') + stop : ''),
@@ -820,6 +868,11 @@ function weekly() {
 function render() {
   if (loading) return;
   if (!mine() && [6,7,8].includes(tab)) tab = 0;
+  if (mine() && actor && !canUse(tab)) {
+    tab=[0,1,7,8,6,4,2,3].find(i=>canUse(i))??0;
+    if(location.hash) history.replaceState(null,'',location.pathname);
+  }
+  if (!canUse(1)) reviewing=false;
   if (storageError) {
     reviewing = false;
     document.body.classList.remove('reviewing');
@@ -848,6 +901,7 @@ function render() {
   refreshExtras();
 }
 function go(n) {
+  if (mine() && !canUse(n)) return;
   if ([6,7,8].includes(n) && !mine()) n = 0;
   const routes = {4:'#library',6:'#reader',7:'#tasks',8:'#rules'};
   if (routes[n] || Object.values(routes).includes(location.hash))
@@ -981,6 +1035,10 @@ function projectForm(p, req, copy) {
   syncType();
 }
 function askForm(r) {
+  if (!canUse(2,2)) {
+    if (r) modal(r.name,'<div class="note pre">'+E(r.source)+' · '+E(r.d)+'</div><p class="pre">'+E(r.notes)+'</p>');
+    return;
+  }
   modal(
     r ? L('需求详情', 'Request details') : L('记录需求', 'New request'),
     `<div class="fields">
@@ -1042,8 +1100,8 @@ function detail(id) {
      .join('') ||
    grey(L('可关联仓库、文件路径或内网地址', 'Add a repository, file path or intranet URL.'))
  }
- ${mine() ? tasks.forProject(id) : ''}
- ${libUI.forProject(id)}`
+ ${mine() && canUse(7) ? tasks.forProject(id) : ''}
+ ${canUse(4)?libUI.forProject(id):''}`
  }
  <hr><div class="section apart"><h3>${L('项目时间线', 'Project history')}</h3>${grey(p.logs.length + L(' 条记录', ' entries'))}</div>
  ${p.logs
@@ -1139,7 +1197,7 @@ function search() {
   const show = () => {
     const q = $('query').value.trim().toLowerCase();
     $('hits').innerHTML =
-      tasks.book.hits(q) + (mine() && scope === 2 ? '' : libUI.hits(q)) +
+      (canUse(8)?tasks.book.hits(q):'') + (!canUse(4)||mine() && scope === 2 ? '' : libUI.hits(q)) +
         [...scoped(), ...(mine() && scope === 2 ? [] : db.requests)]
           .filter((x) => JSON.stringify(Object.values(x)).toLowerCase().includes(q))
           .map((x) =>
@@ -1159,7 +1217,7 @@ function search() {
   const query = $('query');
   query.oninput = show;
   show();
-  if (mine() && scope !== 2 && !reviewing && !tasks.book.dirty())
+  if (mine() && canUse(8) && scope !== 2 && !reviewing && !tasks.book.dirty())
     tasks.book.refresh().then(() => {
       if (dialog.open && $('query') === query && query.value) show();
     });
@@ -1264,6 +1322,7 @@ async function copy(t) {
   }
 }
 async function handle(value) {
+  if(!actionAllowed(value)) return;
   const [a, id, j] = value.split(':');
   if (a === 'rule' && mine() && !loginMode && !reviewing) return tasks.book.act(id, j);
   if (a === 'task' && mine() && !loginMode && !reviewing) return tasks.act(id, j);
@@ -1279,7 +1338,7 @@ async function handle(value) {
       if (teamState.passwords && tasks.book.canLeave()) return openTeamModal('change');
       return;
     case 'admin':
-      return bridge.admin();
+      return bridge.admin(teamState.reviewCount?'review':'members');
     case 'rights':
       return bridge.admin('grants', id);
     case 'versions':
@@ -1700,11 +1759,16 @@ async function loadSpace() {
   backedUp = true;
   try {
     applyTeam(await api('team'));
+    if (!admin() && teamState.rights?.plan!==-1 && !mine()) {
+      space='mine';
+      sessionStorage.removeItem('orbit.demo');
+    }
     if (serial !== viewSerial) return;
     if (mine()) {
-      const state = await api('workspace');
+      const state = canUse(1)||canUse(2) ? await api('workspace') : {revision:0,workspace:blank(),backedUp:true};
       if (serial !== viewSerial) return;
       accept(state);
+      if (!admin() && !personal.projects.length && teamProjects.length && scope===1) scope=0;
     } else {
       const sample = get(dataKey());
       db = sample ? validate(JSON.parse(sample)) : samples();
@@ -1742,6 +1806,14 @@ async function mutate(fn) {
   }
 }
 function settings() {
+  if(mine()&&!admin()){
+    modal(L('导出数据','Export data'),'<div class="stack">'+
+      (canUse(1)||canUse(2)?B('download',L('导出可见项目和需求','Export visible workspace'),'Download'):'')+
+      (canUse(7)?B('task:export',L('导出任务','Export tasks'),'Download'):'')+
+      (canUse(8)?B('task:rulesExport',L('导出守则','Export rules'),'Download'):'')+
+      (canUse(4)?B('lib:download',L('导出工具库','Export tools'),'Download'):'')+'</div>');
+    return;
+  }
   modal(
     L('数据与备份', 'Data & backups'),
     `<div class="stack">
@@ -1914,7 +1986,7 @@ function firstUse() {
 
 const { person: employee, roleList: roles, OWNER: adminId } = window.teamKit;
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const roleOf = (p) => (p?.team ? p.access.level : 4);
+const roleOf = (p) => (p?.team ? p.access.level : canUse(1,2)?4:1);
 const admin = () => actor === adminId;
 const current = () => employee(teamState, actor) || { name: 'Orbit' };
 let scope = [0, 1, 2].includes(savedScope) ? savedScope : 1,
@@ -1940,7 +2012,7 @@ const caption = (p) =>
   typeLabel(p) +
   '</span>';
 function scopeControl() {
-  if (!mine() || ![0, 1, 3].includes(tab)) return '';
+  if (!mine() || !canUse(1) || (!admin() && !teamProjects.length) || ![0, 1, 3].includes(tab)) return '';
   return (
     '<div class="seg scopeBar" aria-label="项目范围">' +
     scopeLabels
@@ -2027,8 +2099,8 @@ async function commitWorkspace(draft) {
   } else {
     const privateDocument = {
       version: 2,
-      projects: draft.projects.filter((p) => !p.team),
-      requests: draft.requests,
+      projects: canUse(1,2) ? draft.projects.filter((p) => !p.team) : personal.projects,
+      requests: canUse(2,2) ? draft.requests : personal.requests,
     };
     accept(await api('workspace', 'PUT', JSON.stringify(privateDocument)));
   }
@@ -2052,7 +2124,7 @@ async function refreshTeam(force = false) {
   refreshBusy = true;
   try {
     const data = await api('team');
-    if (!mine() || loading || pendingSave || (data.version === currentVersion && !force)) return;
+    if (!mine() || loading || pendingSave || (data.version === currentVersion && data.s.reviewCount===teamState.reviewCount && !force)) return;
     if (dialog.open || window.teamKit.hasModal()) {
       const removed = teamProjects.some(
         (t) => !data.teams.some((p) => t.id === p.id && p.access.level >= t.access.level),
@@ -2091,7 +2163,7 @@ function accountPanel() {
       (teamState.passwords ? L('账号密码','Password') : '企业钉钉') +
       ' · ' +
       teamProjects.length +
-      ' 个团队项目</p></div>' +
+      ' 个团队项目'+(teamState.rights?.until?' · '+new Date(teamState.rights.until).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})+' 到期':'')+'</p></div>' +
       (admin() && mine()
         ? B('admin', labels[5], 'Shield', 'pick') + B('syncpage', '钉钉同步', 'People', 'pick')
         : '') +
@@ -2262,6 +2334,19 @@ function teamPanel(p) {
 
 const bridge = {
   tr: (zh,en) => L(zh,en),
+  applications:()=>api('access'),
+  async patchAccess(body) {
+    if (pendingSave) throw Error('正在保存，请稍后重试。');
+    pendingSave = true;
+    try {
+      await api('access','POST',JSON.stringify(body));
+      applyTeam(await api('team'));
+      combine();
+      render();
+      this.draw({nav:viewState.nav||'members',refId:viewState.refId});
+      tell(L('权限设置已更新。','Access settings updated.'));
+    } finally { pendingSave=false; }
+  },
   history: (query) => api('journal?' + new URLSearchParams(query)),
   async account(body) {
     const result=await api('accounts', 'POST', JSON.stringify(body));
@@ -2480,11 +2565,11 @@ navicons[8] = 'BookOpen';
 window.addEventListener('hashchange', () => {
   if (location.hash === '#rules' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
     return go(8);
-  if (location.hash === '#tasks' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
+  if (location.hash === '#tasks' && mine() && canUse(7) && !loading && !pendingSave && !dialog.open && !reviewing)
     tasks.act('list', 'all');
   if (location.hash === '#reader' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
     go(6);
-  if (location.hash === '#library' && !loading && !pendingSave && !dialog.open && !reviewing)
+  if (location.hash === '#library' && canUse(4) && !loading && !pendingSave && !dialog.open && !reviewing)
     libUI.home();
 });
 start();

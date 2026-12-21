@@ -36,6 +36,34 @@ async function readDocument(request, limit = maxSize) {
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
+// Workspace and intake share a snapshot and revision. Never round-trip an invisible section.
+function projection(doc, mask) {
+  const projects=mask[1]!=='0', intake=mask[2]!=='0';
+  return {version:2, projects:projects?doc.projects:[],
+    requests:!intake?[]:projects?doc.requests:doc.requests.map(r=>({...r,project:''}))};
+}
+function merge(old, incoming, mask) {
+  const visible=projection(old,mask);
+  const next={...old};
+  for (const [key,slot] of [['projects',1],['requests',2]]) {
+    if(mask[slot]==='2') next[key]=incoming[key];
+    else if(JSON.stringify(incoming[key])!==JSON.stringify(visible[key])) return null;
+  }
+  if(mask[1]==='0' && mask[2]==='2') {
+    const links=new Map(old.requests.map(r=>[r.id,r.project]));
+    if (incoming.requests.some(r=>r.project)) return null;
+    next.requests=incoming.requests.map(r=>({...r,project:links.get(r.id)||''}));
+  }
+  return next;
+}
+// A verified/recommended version or a delivery is a separate action from editing a tool.
+function releases(doc) {
+  return JSON.stringify([
+    doc.tools.filter(t=>t.version || t.releases.length).map(t=>[t.id,t.version,t.releases]),
+    doc.deliveries,doc.activity.filter(a=>a.key!=='note').map(({weekly,...item})=>item)
+  ]);
+}
+
 // One instance per document. The highest revision is the current document.
 // Each successful save and the associated pruning commit in one transaction.
 export class OrbitSpace extends DurableObject {
@@ -102,11 +130,16 @@ export class OrbitSpace extends DurableObject {
     }
     const library = url.pathname.startsWith('/api/library');
     const kind = library ? 'library' : 'workspace';
+    const mask=request.headers.get('X-Orbit-Rights') || '';
+    if (!/^[012]{9}[01]{3}$/.test(mask)) return fail(403);
+    const partial=!library && (mask[1]!=='2'||mask[2]!=='2');
+    const unpack=row=>row?JSON.parse(new TextDecoder().decode(this.read(row))):empty[kind];
     if (request.method === 'GET') {
       if (url.pathname.endsWith('/backups')) {
         return Response.json(this.list().map(({ file, size }) => ({ file, size })));
       }
       const latest = this.list()[0];
+      if(partial) return Response.json({revision:latest?.revision||0,backedUp:true,workspace:projection(unpack(latest),mask)});
       return latest ? state(latest.revision, this.read(latest))
         : Response.json({ revision: 0, workspace: empty[kind], backedUp: true });
     }
@@ -127,18 +160,36 @@ export class OrbitSpace extends DurableObject {
     let doc;
     try { doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
     catch { return fail(400); }
-    try { (library ? validateLibrary : validateWorkspace)(doc); }
-    catch { return fail(422); }
+    // A converted request still has state=1 while its private project id is masked.
+    // Validate the complete document only after reattaching that stored id.
+    if(partial && mask[1]==='0' && mask[2]==='2') {
+      if (doc?.version!==2 || !Array.isArray(doc.projects) || !Array.isArray(doc.requests)
+          || doc.requests.some(r=>!r || r.project!=='')) return fail(422);
+    } else {
+      try { (library ? validateLibrary : validateWorkspace)(doc); }
+      catch { return fail(422); }
+    }
 
     // Compare after the last await so concurrent requests cannot both succeed.
     const revision = Number(value);
     const saved = this.ctx.storage.transactionSync(() => {
-      if ((this.list()[0]?.revision ?? 0) !== revision) return false;
+      const current=this.list()[0];
+      if ((current?.revision ?? 0) !== revision) return 409;
+      if(library && mask[11]!=='1' && releases(unpack(current))!==releases(doc)) return 403;
+      if(partial) {
+        doc=merge(unpack(current),doc,mask);
+        if (!doc) return 403;
+        try { validateWorkspace(doc); } catch { return 422; }
+        bytes=new TextEncoder().encode(JSON.stringify(doc));
+        if(bytes.length>maxSize) return 413;
+      }
       this.write(revision + 1, bytes);
-      return true;
+      return 200;
     });
-    if(!saved) return fail(409);
-    const result = state(revision + 1, bytes);
+    if(saved!==200) return fail(saved);
+    const result = partial
+      ? Response.json({revision:revision+1,backedUp:true,workspace:projection(doc,mask)})
+      : state(revision + 1, bytes);
     result.headers.set('X-Orbit-Saved', String(revision + 1));
     return result;
   }

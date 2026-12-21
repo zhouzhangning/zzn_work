@@ -1,3 +1,4 @@
+import { capped, expired } from '../permissions.mjs';
 export const root = 'all';
 export const OWNER = 'u0';
 export const roleList = ['禁止访问', '只读', '协作者', '负责人', '管理员'];
@@ -24,10 +25,18 @@ export function isUnder(s, child, parent) {
 }
 export const belongs = (s, u, d, deep = true) =>
   u.depts.some((id) => (deep ? isUnder(s, id, d) : id === d));
-export const names = (s, u) => u.depts.map((d) => dept(s, d)?.name).join('、');
+export const names = (s, u) =>
+  u.publicSignup ? '独立账号' : u.depts.map((d) => dept(s, d)?.name).join('、');
 export function access(s, uid, pid) {
   const user = person(s, uid);
-  if (!user || !project(s, pid) || user.status !== 'active' || user.left)
+  if (
+    !user ||
+    !project(s, pid) ||
+    user.status !== 'active' ||
+    user.left ||
+    user.missing ||
+    expired(user)
+  )
     return { level: 0, via: '账号未启用', sources: [] };
   if (uid === OWNER) return { level: 4, via: '唯一管理员', sources: [] };
   const rules = s.grants.filter((g) => g.p === pid);
@@ -35,16 +44,20 @@ export function access(s, uid, pid) {
   const team = rules
     .filter((g) => dept(s, g.id) && belongs(s, user, g.id, g.deep))
     .sort((a, b) => b.level - a.level);
-  const effective = direct || team[0];
+  const effective = direct || (!user.publicSignup && team[0]);
+  const final = capped(user, effective?.level || 0);
   return {
-    level: effective?.level || 0,
-    via: direct
-      ? direct.level === 0
-        ? '个人禁止'
-        : '个人授权'
-      : team.length
-        ? titleOf(s, team[0].id) + ' · 继承'
-        : '未授权',
+    level: final,
+    via:
+      final < (effective?.level || 0)
+        ? '受功能权限限制'
+        : direct
+          ? direct.level === 0
+            ? '个人禁止'
+            : '个人授权'
+          : team.length
+            ? titleOf(s, team[0].id) + ' · 继承'
+            : '未授权',
     sources: direct ? [direct, ...team] : team,
   };
 }

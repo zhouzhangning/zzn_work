@@ -35,6 +35,32 @@ const create = {
   info: { name: '团队测试', owner: '业务联系人', goal: '验收', c: 0, links: 'private path' },
   log,
 };
+test('public accounts never inherit root grants, and feature limits cap real and displayed roles', () => {
+  const s = initial();
+  s.passwords = true;
+  s.projects.push({ id });
+  const u = { id: 'guest', name: 'guest', status: 'active', publicSignup: true,
+    depts: [], rights: { m: '110000000', extra: '000', until: 0 } };
+  s.users.push(u);
+  s.grants.push({ id: 'all', p: id, level: 2, deep: true });
+  const check = n => {
+    assert.equal(access(s,u.id,id).level,n);
+    assert.equal(preview(s,u.id,id).level,n);
+  };
+  check(0);
+  s.grants.push({ id: u.id, p: id, level: 3 });
+  check(1);
+  u.rights.m='220000000';
+  check(3);
+  u.rights.until=Date.now()-1;
+  check(0);
+  u.rights.until=0;
+  for(const status of ['disabled','active']) {
+    manage(s,OWNER,{version:s.version,kind:'status',changes:[{id:u.id,status}]});
+    check(status==='active'?3:0);
+  }
+});
+
 const fixture = () => {
   const s = initial();
   s.bound = { corp: cfg.corpId, app: cfg.appKey, owner };

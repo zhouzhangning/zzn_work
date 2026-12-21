@@ -468,6 +468,9 @@ export class TaskStore {
       shape(x, ['op', 'requestId', 'id', 'revision', 'patch', 'device', 'runId', 'target',
         'summary', 'workspaceRevision', 'backup']);
       requireThat(typeof x.requestId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(x.requestId));
+      const mask=request.headers.get('X-Orbit-Rights');
+      if (x.op === 'publish') requireThat(mask?.[10]==='1' && mask[1]==='2',403,'没有写入项目进展的权限。');
+      if (['create','relink','import'].includes(x.op)) requireThat(mask?.[1]!=='0',403,'需要项目查看权限。');
       requireThat(x.op === 'import' || bytes.length <= 128 * 1024, 413);
       const hash = await crypto.subtle.digest('SHA-256', bytes);
       const digest = Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join('');

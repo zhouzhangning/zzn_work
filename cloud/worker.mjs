@@ -22,39 +22,98 @@ const routes = new Map([
   ['POST /api/library/restore', 'library'],
 ]);
 
-async function login(key, status, message, info, change = false) {
+async function login(key, status, message, info, change = false, result = {}) {
+  const signup = !!result.register && info.open;
+  const normal = !info.bound && !info.setup && !change && status !== 503;
+  const links =
+    normal && (signup || info.open || result.notice)
+      ? '<div class="footlinks">' +
+        (signup || result.notice
+          ? '<a class="secondary" href="/">返回登录</a>'
+          : '还没有账号？ <a class="secondary" href="/register">申请注册</a>') +
+        '</div>'
+      : '';
   const entry =
     info.bound && info.configured ? '<a href="/auth/dingtalk/start">钉钉扫码或授权登录</a>' : '';
-  const prompt = info.bound
-    ? info.configured
-      ? '请使用已开通的企业钉钉账号。'
-      : '请联系管理员恢复企业配置。'
-    : info.setup
-      ? '请用一次性凭证设置账号，原有项目和数据会保留。'
-      : change
-        ? '临时密码仅用于本次设置。'
-        : '登录后继续查看项目、任务和信息中心。';
+  const prompt = signup
+    ? '管理员审核通过后，才能使用获准的功能和项目。'
+    : result.notice
+      ? result.amend
+        ? '补充申请说明后，再次输入密码和验证码提交。'
+        : '使用本人账号登录可查询审核结果。'
+      : info.bound
+        ? info.configured
+          ? '请使用已开通的企业钉钉账号。'
+          : '请联系管理员恢复企业配置。'
+        : info.setup
+          ? '请用一次性凭证设置账号，原有项目和数据会保留。'
+          : change
+            ? '临时密码仅用于本次设置。'
+            : '登录后继续查看项目、任务和信息中心。';
   let page = loginPage
-    .replace('{{title}}', info.setup ? '设置管理员' : change ? '设置新密码' : '登录个人工作台')
+    .replace('{{class}}', signup ? 'signup' : '')
+    .replace('{{links}}', links)
+    .replace('{{action}}', signup ? '/register' : '/session')
+    .replace(
+      '{{title}}',
+      result.notice ||
+        (signup ? '申请注册' : info.setup ? '设置管理员' : change ? '设置新密码' : '登录个人工作台'),
+    )
     .replace('{{prompt}}', prompt)
-    .replace('{{ding}}', entry)
-    .replace('{{message}}', () =>
-      message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-    );
+    .replace('{{ding}}', entry);
+  if (signup && result.fields) {
+    // Preserve only public application fields after a validation error.
+    const clean = (text) =>
+      (text || '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll('{', '&#123;');
+    for (const field of ['name', 'company', 'username']) {
+      page = page.replace(
+        'name="' + field + '"',
+        () => 'name="' + field + '" value="' + clean(result.fields[field]) + '"',
+      );
+    }
+    page = page.replace('</textarea>', () => clean(result.fields.note) + '</textarea>');
+    if (['查看项目', '项目协作', '个人工作'].includes(result.fields.intent))
+      page = page.replace('<option>' + result.fields.intent, '<option selected>' + result.fields.intent);
+  }
+  if (result.notice) page = page.replace('<p role="alert">', '<p role="status" class="notice">');
+  if (!signup) page = page.replace(/<!--register-->[\s\S]*?<!--endregister-->/, '');
+  if (!result.amend) page = page.replace(/<!--amend-->[\s\S]*?<!--endamend-->/, '');
+  if (result.amend)
+    page = page.replace('id="username"', 'id="username" readonly value="' + result.login + '"');
   if (info.bound || status === 503) page = page.replace(/<form[\s\S]*?<\/form>/, '');
   else {
     const c = await challenge(key);
     page = page
       .replace('{{nonce}}', c.nonce)
       .replace('{{image}}', c.image)
-      .replace('{{submit}}', info.setup ? '设置并登录' : change ? '更新密码并登录' : '登录')
+      .replace(
+        '{{submit}}',
+        signup
+          ? '提交注册申请'
+          : result.amend
+            ? '重新提交审核'
+            : info.setup
+              ? '设置并登录'
+              : change
+                ? '更新密码并登录'
+                : '登录',
+      )
       .replace('{{name}}', info.setup ? '管理员账号' : '账号')
-      .replace('{{password}}', info.setup ? '设置密码' : change ? '临时密码' : '密码')
-      .replace('{{auto}}', info.setup ? 'new-password' : 'current-password');
+      .replace('{{password}}', signup || info.setup ? '设置密码' : change ? '临时密码' : '密码')
+      .replace('{{auto}}', signup || info.setup ? 'new-password' : 'current-password');
     if (!info.setup) page = page.replace(/<!--setup-->[\s\S]*?<!--endsetup-->/, '');
     if (!change) page = page.replace(/<!--change-->[\s\S]*?<!--endchange-->/, '');
-    if (!(info.setup || change)) page = page.replace(/<!--confirm-->[\s\S]*?<!--endconfirm-->/, '');
+    if (!(signup || info.setup || change))
+      page = page.replace(/<!--confirm-->[\s\S]*?<!--endconfirm-->/, '');
   }
+  page = page.replace('{{message}}', () =>
+    message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+  );
   return new Response(page, { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
@@ -90,7 +149,11 @@ function redirect(location, set) {
 }
 async function payload(request, limit) {
   const n = Number(request.headers.get('Content-Length'));
-  if (!n || n > limit || request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json')
+  if (
+    !n ||
+    n > limit ||
+    request.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/json'
+  )
     throw new Problem(400, '请求格式错误。');
   try {
     return await request.json();
@@ -182,7 +245,12 @@ async function handle(request, env, trace) {
     return equalKeys(supplied, key);
   };
   const issue = (raw, seconds) => name + '=' + raw + '; Max-Age=' + seconds + flags;
-  if (path === '/session' && method === 'POST') {
+  const register = path === '/register';
+  if (register && method === 'GET') {
+    const info = await org(env, 'info');
+    return info.open ? login(key, 200, '', info, false, { register: true }) : redirect('/', []);
+  }
+  if ((path === '/session' || register) && method === 'POST') {
     const src = await source();
     if (!(await env.LOGIN_LIMIT.limit({ key: ip })).success) {
       await org(env, 'limited', { src });
@@ -198,14 +266,34 @@ async function handle(request, env, trace) {
     const raw = crypto.randomUUID() + crypto.randomUUID();
     const result = await org(env, 'login', {
       src,
+      register,
       hash: await digest(raw),
       proof: await verifyChallenge(key, form),
       body: Object.fromEntries(
-        ['username', 'password', 'setup', 'confirm', 'next'].map((k) => [k, form.get(k) || '']),
+        [
+          'username',
+          'password',
+          'setup',
+          'confirm',
+          'next',
+          'name',
+          'company',
+          'intent',
+          'note',
+          'amend',
+        ].map((k) => [k, form.get(k) || '']),
       ),
     });
     if (result.code !== 200)
-      return login(key, result.code, result.error, await org(env, 'info'), result.change);
+      return login(key, result.code, result.error, await org(env, 'info'), result.change, {
+        ...result,
+        register: register && result.code !== 202,
+        fields: register
+          ? Object.fromEntries(
+              ['name', 'company', 'intent', 'note', 'username'].map((k) => [k, form.get(k)]),
+            )
+          : null,
+      });
     return redirect('/', [issue(raw, lifetime)]);
   }
   if (path === '/session' && method === 'DELETE') {
@@ -226,7 +314,9 @@ async function handle(request, env, trace) {
     if (!success) return locked(429);
     const state = crypto.randomUUID();
     await org(env, 'start', { token, bind, state: await digest(state) });
-    return redirect(authorize(c, url.origin, state), [flow + '=' + state + '; Max-Age=300' + oauthFlags]);
+    return redirect(authorize(c, url.origin, state), [
+      flow + '=' + state + '; Max-Age=300' + oauthFlags,
+    ]);
   }
   if (path === callback && method === 'GET') {
     const info = await org(env, 'info');
@@ -261,7 +351,7 @@ async function handle(request, env, trace) {
     const view = await org(env, 'view', { token });
     return expected && expected !== view.uid ? locked(401) : Response.json(view);
   }
-  const { uid } = value ? await org(env, 'session', { token }) : {};
+  const { uid, rights } = value ? await org(env, 'session', { token }) : {};
   if (!uid) {
     if (method === 'GET' && ['/', '/index.html', '/session'].includes(path))
       return login(key, 200, '', await org(env, 'info'));
@@ -276,13 +366,22 @@ async function handle(request, env, trace) {
       path.endsWith('/backups') ||
       path === '/api/team/history' ||
       url.searchParams.has('export') ||
+      path === '/api/access' ||
       path === '/api/journal';
-    if (tracked) {
+    if (tracked || (method === 'GET' && rights.plan !== -1)) {
       trace.uid = uid;
+      trace.denialsOnly = !tracked;
       trace.src = await source();
       trace.method = method;
       trace.path = path;
       if (method === 'GET' && url.searchParams.get('export') === '1') trace.verb = 'export';
+    }
+    if (path === '/api/access' && ['GET', 'POST'].includes(method)) {
+      if (expected !== uid) return locked(401);
+      if (uid !== 'u0') return locked(403);
+      const body = method === 'POST' ? await payload(request, 64000) : undefined;
+      if (method === 'POST' && !body?.action) return locked(400);
+      return Response.json(await org(env, 'access', { token, body, src: trace.src }));
     }
     if (path === '/api/accounts' && method === 'POST') {
       if (expected !== uid) return locked(401);
@@ -309,6 +408,24 @@ async function handle(request, env, trace) {
         }),
       );
     }
+    // Override external claims before calling private document stores.
+    const need = method === 'GET' ? 1 : 2;
+    const module = {
+      '/api/reader': 6,
+      '/api/tasks': 7,
+      '/api/dev-rules': 8,
+      '/api/library': 4,
+      '/api/library/backups': 4,
+      '/api/library/restore': 4,
+    }[path];
+    if (module && Number(rights.m[module]) < need) return locked(403);
+    if (url.searchParams.has('export') && rights.extra[0] !== '1') return locked(403);
+    if (
+      ['/api/backups', '/api/restore', '/api/library/backups', '/api/library/restore'].includes(path) &&
+      uid !== 'u0'
+    )
+      return locked(403);
+    if (path === '/api/workspace' && Math.max(+rights.m[1], +rights.m[2]) < need) return locked(403);
     if (path === '/api/reader') {
       if (expected !== uid) return locked(401);
       const headers = new Headers(request.headers);
@@ -334,10 +451,15 @@ async function handle(request, env, trace) {
     const kind = routes.get(method + ' ' + path);
     if (!kind) return locked(404);
     const destination = uid === 'u0' ? kind : 'member-v2:' + uid + ':' + kind;
-    return env.SPACES.getByName(destination).fetch(request);
+    const headers = new Headers(request.headers);
+    headers.delete('Cookie');
+    headers.set('X-Orbit-Rights', rights.m + rights.extra);
+    return env.SPACES.getByName(destination).fetch(new Request(request, { headers }));
   }
   if (method !== 'GET' && method !== 'HEAD') return locked(405);
   if (path === '/session') return Response.redirect(url.origin + '/', 303);
+  if (path === '/orbit-handoff.zip' && (rights.m[7] === '0' || rights.extra[0] !== '1'))
+    return locked(403);
   const asset = await env.ASSETS.fetch(request);
   if (asset.headers.get('Content-Type')?.startsWith('text/html')) {
     return new HTMLRewriter()
@@ -361,25 +483,33 @@ export default {
     try {
       result = await handle(request, env, trace);
     } catch (e) {
-      if (request.method === 'POST' && new URL(request.url).pathname === '/session') {
+      if (
+        request.method === 'POST' &&
+        ['/session', '/register'].includes(new URL(request.url).pathname)
+      ) {
         // Never log the request, the form, the session, or raw exception details.
         console.error('account_session_failed', e instanceof Problem ? e.status : 500);
         result = new Response(
           '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-          '<title>登录暂未完成 · Orbit</title><main style="margin:12vh auto;max-width:26em;padding:24px;font:16px/1.7 system-ui">' +
-          '<h1>登录暂未完成</h1><p>服务暂时不可用，请返回首页查看账号状态，稍后再试。</p>' +
-          '<a href="/">返回工作台首页</a></main></html>',
+            '<title>登录暂未完成 · Orbit</title><main style="margin:12vh auto;max-width:26em;padding:24px;font:16px/1.7 system-ui">' +
+            '<h1>登录暂未完成</h1><p>服务暂时不可用，请返回首页查看账号状态，稍后再试。</p>' +
+            '<a href="/">返回工作台首页</a></main></html>',
           { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
         );
       } else {
-        result = e instanceof Problem
-          ? Response.json({ status: e.status, error: e.message }, { status: e.status })
-          : locked(500);
+        result =
+          e instanceof Problem
+            ? Response.json({ status: e.status, error: e.message }, { status: e.status })
+            : locked(500);
       }
     }
     if (
       trace.uid &&
-      (!result.ok || !['/api/team/project', '/api/team/manage', '/api/accounts'].includes(trace.path))
+      (!result.ok ||
+        (!trace.denialsOnly &&
+          !['/api/team/project', '/api/team/manage', '/api/accounts', '/api/access'].includes(
+            trace.path,
+          )))
     ) {
       trace.verb = result.headers.get('X-Orbit-Operation') || trace.verb;
       const revision = result.headers.get('X-Orbit-Saved');

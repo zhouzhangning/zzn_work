@@ -98,7 +98,11 @@ const uid = () => crypto.randomUUID?.() || Date.now() + '-' + Math.random();
 const now = () =>
   new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const ic = { scan: ScanLine, layers: Layers3, book: BookOpen, lock: Lock, file: FileText };
+import { AccessPanel, RightsDialog } from './access.jsx';
+import { expired, rightsOf, features, levels, options } from '../permissions.mjs';
 const pages = {
+  review: ['注册审核', UserRoundPlus],
+  features: ['功能权限', UserRoundCog],
   projects: ['项目空间', FolderKanban],
   feed: ['进展动态', MessagesSquare],
   week: ['团队周报', CalendarDays],
@@ -179,6 +183,7 @@ function Role({ level }) {
   );
 }
 function Status({ u }) {
+  if (u.status==='active' && expired(u)) return <span className="state pending">已到期</span>;
   return (
     <span className={'state ' + u.status}>
       <i />
@@ -337,10 +342,10 @@ function Members() {
     [fold, setFold] = useState([]),
     [page, setPage] = useState(0),
     [deep, setDeep] = useState(true);
-  const count = (id) => s.users.filter((u) => belongs(s, u, id)).length;
+  const count = (id) => s.users.filter((u) => id===root || belongs(s, u, id)).length;
   const list = s.users.filter(
     (u) =>
-      belongs(s, u, d, deep) &&
+      (d===root || belongs(s, u, d, deep)) &&
       [u.name, u.login, u.post, names(s, u)].join(' ').toLowerCase().includes(q.trim().toLowerCase()) &&
       (status === 'all' || u.status === status),
   );
@@ -576,7 +581,7 @@ function Profile({ id }) {
           </div>
           <div>
             <span>身份来源</span>
-            <b>{u.left ? '已离职' : u.missing ? '不在范围内' : s.bound ? '钉钉' : '账号密码'}</b>
+            <b>{u.left ? '已离职' : u.missing ? '不在范围内' : u.publicSignup ? '公开注册' : s.bound ? '钉钉' : '账号密码'}</b>
           </div>
         </div>
         {s.passwords && (
@@ -584,6 +589,7 @@ function Profile({ id }) {
             {id === OWNER ? '修改密码' : '重置临时密码'}
           </Btn>
         )}
+        {id!==OWNER && !u.left && <Btn icon={UserRoundCog} onClick={()=>open('features',{id})}>配置功能权限</Btn>}
         {id === OWNER ? (
           <Note>你是组织的唯一管理员。钉钉同步、调岗和成员操作均不能更改此身份。</Note>
         ) : (
@@ -1140,7 +1146,7 @@ function Inspect() {
     u = person(s, id);
   return (
     <>
-      <Head title="权限检查" hint="按成员核对每个团队项目的最终权限，并追溯来源。">
+      <Head title="权限检查" hint="按成员核对功能、额外操作和团队项目的最终权限。">
         <Btn icon={ShieldCheck} onClick={() => open('matrix')}>
           权限说明
         </Btn>
@@ -1156,10 +1162,24 @@ function Inspect() {
               options={s.users.map((v) => [v.id, v.name + ' · @' + v.login])}
             />
             <small>
-              {names(s, u)} · {statusText[u.status]}
+              {names(s, u)} · {expired(u)?'已到期':statusText[u.status]}
             </small>
           </div>
           <div className="grow" />
+        </div>
+        <div className="ar ar-inspect">
+          <div className="ar-line">
+            <h3>可用功能</h3>
+            {u.id!==OWNER&&!u.left&&<Btn kind="flat" onClick={()=>open('features',{id:u.id})}>配置权限</Btn>}
+          </div>
+          {expired(u)||u.left||u.missing||u.status!=='active'
+            ? <small>账号当前无法访问工作区。</small>
+            : <><div className="ar-chips">
+              {features.filter(([k])=>rightsOf(u).m[k]!=='0').map(([k,label])=>
+                <span key={k}>{label} · {levels[rightsOf(u).m[k]]}</span>)}
+              {u.id===OWNER&&<span>账号与权限 · 管理</span>}
+            </div>
+            <small>额外操作　{options.filter((_,i)=>rightsOf(u).extra[i]==='1').join('、')||'未开启'}</small></>}
         </div>
         <div className="sectionTitle">
           <h3>
@@ -1646,6 +1666,7 @@ function Integration({ bridge: b, view }) {
     if (!isAdmin) return null;
     if (s.passwords && (k === 'createAccount' || k === 'reset'))
       return <PasswordForm action={k === 'reset' ? 'reset' : 'create'} id={mod.id} />;
+    if (k === 'features') return <RightsDialog ctx={context} u={person(s,mod.id)} close={close} />;
     if (k === 'matrix') return <Matrix />;
     if (k === 'profile') return <Profile {...mod} />;
     if (k === 'confirmStatus') return <StatusForm {...mod} />;
@@ -1654,6 +1675,7 @@ function Integration({ bridge: b, view }) {
 
     if (k === 'grant') return <GrantForm {...mod} />;
   }
+  const accessPage = nav==='features' || (nav==='review' && s.passwords);
   const Page = { members: Members, grants: Grants, inspect: Inspect, sync: Sync, audit: Audit }[nav];
   return (
     <C.Provider value={context}>
@@ -1662,7 +1684,7 @@ function Integration({ bridge: b, view }) {
           {nav && isAdmin && (
             <div className="orbitAdmin">
               <div className="adminTabs">
-                {['members', 'grants', 'inspect', 'sync', 'audit'].map((id) => {
+                {['members', ...(s.passwords ? ['review'] : []), 'features', 'grants', 'inspect', ...(!s.passwords ? ['sync'] : []), 'audit'].map((id) => {
                   const [label, Icon] = pages[id];
                   return (
                     <button
@@ -1676,7 +1698,7 @@ function Integration({ bridge: b, view }) {
                       <span className="tabshort">
                         {
                           {
-                            members: '成员',
+                            review: '审核', features:'功能', members: '成员',
                             grants: '授权',
                             inspect: '检查',
                             sync: '同步',
@@ -1684,6 +1706,7 @@ function Integration({ bridge: b, view }) {
                           }[id]
                         }
                       </span>
+                      {id==='review' && s.reviewCount>0 && <b className="ar-badge">{s.reviewCount}</b>}
                     </button>
                   );
                 })}
@@ -1696,7 +1719,7 @@ function Integration({ bridge: b, view }) {
                   <button onClick={() => go('sync')}>去核对</button>
                 </div>
               )}
-              <Page key={nav + (refId || '')} />
+              {accessPage ? <AccessPanel key={nav} ctx={context} /> : <Page key={nav + (refId || '')} />}
             </div>
           )}
           {modal()}
@@ -1711,7 +1734,8 @@ const host = document.getElementById('teamRoot'),
   shadow = host.attachShadow({ mode: 'open' }),
   style = document.createElement('style'),
   mount = document.createElement('div');
-style.textContent = styles;
+import accessStyles from './access.css';
+style.textContent = styles + '\n' + accessStyles;
 shadow.append(style, mount);
 const rootView = createRoot(mount);
 window.teamKit = {

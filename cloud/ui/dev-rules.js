@@ -54,6 +54,7 @@ function createDevRules({ request, picker, note, fact, button, sameRequest, save
   };
 
   async function load() {
+    if(!canUse(8))return null;
     const doc = await request();
     if (!valid(doc)) throw Error(L('请重新登录后核对守则。', 'Sign in again to verify rules.'));
     return doc;

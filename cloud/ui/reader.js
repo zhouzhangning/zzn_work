@@ -9,8 +9,15 @@ function createReader({ catalog, tags }, icoMap) {
   icons.IX = icoMap.Newspaper;
   labels[6] = L('信息中心', 'Information');
   navicons[6] = 'IX';
+  const allowedReader = value => {
+    const op=value.split(':')[0];
+    if (!canUse(6)) return false;
+    if (op==='convert')return canUse(6,2)&&canUse(2,2);
+    if (['export','opml'].includes(op))return extra(0);
+    return canUse(6,2) || ['read','dismiss','reload','retry','section','all','home','layout','sort','load','topic','clear','view','front','filter','author','authors','query','smatch','group','collapse','return','about','resume','back','more','reset','reveal','unread','pageRead'].includes(op);
+  };
   const act = (id, label, ic = '', cls = 'btn', hint = '') =>
-    `<button type="button" data-ix="${E(id)}" class="${cls}"${hint ? ' title="' + E(hint) + '" aria-label="' + E(hint) + '"' : ''}>${ic ? g(ic) : ''}${label}</button>`;
+    !allowedReader(id)?'':`<button type="button" data-ix="${E(id)}" class="${cls}"${hint ? ' title="' + E(hint) + '" aria-label="' + E(hint) + '"' : ''}>${ic ? g(ic) : ''}${label}</button>`;
   const mini = (id, icon, title, cls = '') => act(id, '', icon, 'ix-mini ' + cls, title);
   const end = (label, back = 'dismiss') =>
     act(back, '取消') + `<button type="submit" class="btn primary">${label}</button>`;
@@ -109,6 +116,7 @@ function createReader({ catalog, tags }, icoMap) {
     return { state: JSON.stringify(state), feeds };
   }
   function dirty() {
+    if(!canUse(6,2))return false;
     return ready && JSON.stringify(previous) !== JSON.stringify(snapshot());
   }
   function checkLater(ms) {
@@ -156,7 +164,7 @@ function createReader({ catalog, tags }, icoMap) {
     problem = '';
   }
   async function load(force = false) {
-    if (reading) return;
+    if (reading || !canUse(6)) return;
     if (!force && (!active() || document.hidden || problem)) return checkLater();
     if (!force && (dialog.open || saving || dirty())) return checkLater(3500);
     reading = true;
@@ -164,7 +172,7 @@ function createReader({ catalog, tags }, icoMap) {
       at = version;
     try {
       let res = await api('reader?since=' + seq);
-      if (!res.initialized && !res.same) res = await post({ op: 'setup', starters: true });
+      if (canUse(6,2) && !res.initialized && !res.same) res = await post({ op: 'setup', starters: true });
       if (
         uid !== owner ||
         uid !== actor ||
@@ -1607,6 +1615,7 @@ function createReader({ catalog, tags }, icoMap) {
     );
   }
   function onAction(value) {
+    if(!allowedReader(value))return;
     const [a, id] = value.split(':'),
       u = S(),
       v = pref(),

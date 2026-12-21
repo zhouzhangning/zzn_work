@@ -1,3 +1,4 @@
+import { capped, expired, rightsOf } from './permissions.mjs';
 import { validateWorkspace } from './validate.mjs';
 
 export const OWNER = 'u0',
@@ -43,15 +44,16 @@ function under(s, d, id, deep) {
 }
 export function access(s, uid, pid) {
   const u = user(s, uid);
-  if (!active(u) || !s.projects.some((p) => p.id === pid)) return { level: 0 };
+  if (!active(u) || expired(u) || !s.projects.some((p) => p.id === pid)) return { level: 0 };
   if (uid === OWNER) return { level: 4, via: '唯一管理员' };
   const rules = s.grants.filter((g) => g.p === pid);
   const direct = rules.find((g) => g.id === uid);
-  if (direct) return { level: direct.level, via: '个人授权' };
+  if (direct) return { level: capped(u, direct.level), via: '个人授权' };
+  if (u.publicSignup) return { level: 0 };
   const team = rules
     .filter((g) => dept(s, g.id) && u.depts.some((d) => under(s, d, g.id, g.deep)))
     .sort((a, b) => b.level - a.level)[0];
-  return team ? { level: team.level, via: dept(s, team.id).name + ' · 继承' } : { level: 0 };
+  return team ? { level: capped(u, team.level), via: dept(s, team.id).name + ' · 继承' } : { level: 0 };
 }
 const text = (v, max = 4096) => {
   requireThat(typeof v === 'string' && v.length <= max);
@@ -212,7 +214,11 @@ export function manage(s, uid, op) {
     } else {
       requireThat(op.kind === 'status' && u && ['active', 'disabled'].includes(c.status));
       if (c.status === 'active')
-        requireThat(!s.partial && !u.missing && u.depts.length, 409, '该成员需要重新同步。');
+        requireThat(
+          !s.partial && !u.missing && (u.depts.length || u.publicSignup),
+          409,
+          '该成员需要重新同步。',
+        );
       const previous = { active: '已开通', disabled: '已停用', pending: '待激活' }[u.status];
       u.status = c.status;
       revoke.push(u.id);
@@ -243,7 +249,19 @@ export function teamView(s, uid, read, events, config) {
     .map((u) => {
       const { id, name, post, color, status, left, missing, depts, login } = u;
       return admin
-        ? { id, name, post, color, status, left, missing, depts, login }
+        ? {
+            id,
+            name,
+            post,
+            color,
+            status,
+            left,
+            missing,
+            depts,
+            login,
+            publicSignup: u.publicSignup,
+            rights: u.rights,
+          }
         : { id, name, color };
     });
   const safe = admin
@@ -265,6 +283,7 @@ export function teamView(s, uid, read, events, config) {
         problem: s.problem || '',
       }
     : { users, projects: visible, grants: [], depts: [] };
+  safe.rights = rightsOf(user(s, uid));
   safe.passwords = !!s.passwords && !s.bound;
   return { admin, uid, s: safe, teams, version: s.version };
 }

@@ -136,6 +136,7 @@ const modules = {
   '/api/team/manage': '成员与授权',
   '/api/dingtalk/sync': '通讯录',
   '/api/accounts': '账号管理',
+  '/api/access': '注册与功能权限',
   '/api/journal': '日志查询',
 };
 const verbs = {

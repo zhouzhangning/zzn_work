@@ -157,7 +157,7 @@ function createTaskBoard() {
     rules.manage(doc, id);
   }
   async function sync(serial = viewSerial, force = false, initial = false) {
-    if (!mine()) return false;
+    if (!mine() || !canUse(7)) return false;
     const ticket = ++seq;
     lastRefresh = Date.now();
     const valid = () => ticket === seq && serial === viewSerial && mine();
@@ -171,7 +171,7 @@ function createTaskBoard() {
         changed = true;
       }
       unavailable = '';
-      if (!initial && result.workspaceRevision > revision && !dialog.open && !pendingSave) {
+      if (!initial && canUse(1) && result.workspaceRevision > revision && !dialog.open && !pendingSave) {
         const ws = await api('workspace');
         if (valid() && !dialog.open && !pendingSave && ws.revision > revision) {
           accept(ws);
@@ -438,7 +438,7 @@ function createTaskBoard() {
       ${fact(fields.criteria, t.criteria)}</div>
       ${fact(fields.environment, t.environment) + fact(fields.artifact, t.artifact) + fact(fields.proof, t.proof)}
       ${rules.checkFact(t.check) + describeGit(t.handoff)}
-      ${rules.summary(preferences, t.projectId, t.devRule)}
+      ${canUse(8)?rules.summary(preferences, t.projectId, t.devRule):''}
       <div class="tc-actions">${btn('codex', t, E(sendLabel(t)), 'CodeXml')}
       ${!t.archived && canEdit ? btn('edit', t, actions.edit, 'Pencil') : ''}
       ${!t.archived && t.state !== 'active' ? btn('archive', t, actions.archive, '', 'quiet') : ''}</div>
@@ -772,16 +772,16 @@ function createTaskBoard() {
               ),
             )
           : '') +
-        rules.options(doc, chosen, t?.devRule) + snapshotInput(t) +
+        (canUse(8)?rules.options(doc, chosen, t?.devRule):'') + snapshotInput(t) +
         note(privateTip),
       (v) => {
         const patch = changes(v, t, ['projectId', 'toolId', ...Object.keys(fields)]);
-        rules.patch(v, t, patch);
+        if(canUse(8)) rules.patch(v, t, patch);
         if (t && !Object.keys(patch).length) throw Error(L('内容未变化。', 'No changes.'));
         return { patch, ...(t?.state === 'active' ? { runId: t.runId } : {}) };
       },
       L('保存任务', 'Save task'),
-      () => { bindSnapshot(); rules.bind(doc); },
+      () => { bindSnapshot(); if(canUse(8))rules.bind(doc); },
     );
   }
   function startWork(t, op) {
@@ -1165,13 +1165,14 @@ function createTaskBoard() {
       <h3>${L('2 · 换电脑', '2 · On the other computer')}</h3>${note(L('打开同一任务，选择「交给 Codex」复制核对说明。确认本机拿到正确文件后再接手。原电脑未交接时，先核实再手动转交。', 'Copy the task into Codex. Verify local files before claiming or transferring.'))}
       <h3>${L('3 · 交付', '3 · Deliver')}</h3>${note(L('交接时选择「提交验收」，写明版本和测试证据。验收通过后，按需单独写入项目进展。', 'Submit version and evidence for review. Publish an approved summary separately.'))}
       <h3>${L('可选的本地工具', 'Optional local integration')}</h3>${note(L('解压到可信项目根目录，先检查已有同名技能。使用 Node.js 24 与 Git。然后在 Codex 中说“用 $orbit-handoff 核对交接”。', 'Extract in a trusted project after checking for previous versions. Requires Node.js 24 and Git. Ask Codex to use $orbit-handoff.'))}
-      <a class="btn" href="/orbit-handoff.zip" download>${I('Download', 16)}${L('下载换机技能', 'Download handoff skill')}</a>
+      <a class="btn" href="/orbit-handoff.zip" ${extra(0)?'':'hidden'} download>${I('Download', 16)}${L('下载换机技能', 'Download handoff skill')}</a>
       ${note(L('Orca 并行开发时，每张卡使用独立分支与工作目录。仅远程操作原电脑时，保留原接手状态。', 'Use a separate branch and worktree per parallel task. Remote viewing does not require transfer.'))}</div>`,
       B('close', L('知道了', 'Got it'), '', 'btn primary'),
     );
   }
   async function act(op, id) {
     if (!mine() || reviewing || loading || pendingSave || storageError) return;
+    if (!actionAllowed('task:'+op)) return;
     if (['rules', 'rulesExport', 'rulesImport'].includes(op)) return ruleAction(op,id);
     if (op === 'list') {
       projectFilter = '';
@@ -1195,7 +1196,7 @@ function createTaskBoard() {
     }
     if (op === 'help') return guide();
     if (op === 'open' || op === 'reopen') {
-      if (op === 'reopen') {
+      if (op === 'reopen' && canUse(1)) {
         const ws = await api('workspace');
         if (ws.revision > revision) accept(ws);
       }

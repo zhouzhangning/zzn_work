@@ -2,7 +2,7 @@
 // All library edits go through change(). The v2 workspace is read only here.
 function createLibrary(){
  const T=L,icon=I,text=E,tr=x=>Array.isArray(x)?x[EN?1:0]:x;
- const B=(a,txt='',n='',cl='btn',tip='')=>`<button type="button" data-a="lib:${E(a)}" class="${cl}" ${tip?'aria-label="'+E(tip)+'" title="'+E(tip)+'"':''}>${n?icon(n,16):''}${txt}</button>`;
+ const B=(a,txt='',n='',cl='btn',tip='')=>!actionAllowed('lib:'+a)?'':`<button type="button" data-a="lib:${E(a)}" class="${cl}" ${tip?'aria-label="'+E(tip)+'" title="'+E(tip)+'"':''}>${n?icon(n,16):''}${txt}</button>`;
  const ib=(a,n,title,cl='ico')=>B(a,'',n,cl,title);
  const demoKey=()=>actor+'.demo.library.1';
  const blankLibrary=()=>({format:'orbit-tools-1',tools:[],deliveries:[],activity:[]});
@@ -26,6 +26,7 @@ function createLibrary(){
   acceptLibrary(blankLibrary(),-1,true);
   try{
    if(mine()){
+    if(!canUse(4))return;
     const s=await api('library');
     if(serial!==viewSerial)return;
     acceptLibrary(s.workspace,s.revision,s.backedUp);
@@ -179,7 +180,7 @@ function overview(t){
  <section class="panel">${sect(T('最近动态','Latest activity'),B('tab:history',T('全部记录','All updates')+icon('ChevronRight',13),'','action'))+logs(t,2)}</section></div>
  <div class="stack"><section class="panel">${sect(T('源码与运行','Code & run'),B('tab:assets',T('全部资料','All files')+icon('ChevronRight',13),'','action'))}
  ${ref(T('本机目录','Local folder'),pathFor(t),'folder')+ref(T('代码仓库','Repository'),origin(t),'repo')+ref(T('开发启动命令 · 仅供复制','Run locally · copy only'),t.cmd,'cmd','cmd')}</section>
- <section class="panel memo">${sect('<span class="row">'+icon('Pin',16)+T('下次继续','Pick up here')+'</span>',B('memo',T('编辑','Edit'),'Pencil','action'))}<p class="note copytext">${text(t.next)||T('写下下次从哪里开始。','Leave your next step here.')}</p><small>${T('个人备忘 · 不进周报','Personal note · Excluded from reports')}</small>${mine()?tasks.forTool(t):''}</section>
+ <section class="panel memo">${sect('<span class="row">'+icon('Pin',16)+T('下次继续','Pick up here')+'</span>',B('memo',T('编辑','Edit'),'Pencil','action'))}<p class="note copytext">${text(t.next)||T('写下下次从哪里开始。','Leave your next step here.')}</p><small>${T('个人备忘 · 不进周报','Personal note · Excluded from reports')}</small>${mine()&&canUse(7)?tasks.forTool(t):''}</section>
  <section class="panel">${sect(T('使用说明','Usage'))+fact(T('工具类型','Type'),E(tr(types[t.type])))+fact(T('技术栈','Stack'),E(t.stack.join(' · ')))+fact(T('输入','Input'),text(t.io[0]))+fact(T('输出','Output'),text(t.io[1]))+fact(T('登记来源','Source'),t.slug?'ZZN Tool Hub':T('手工登记','Manual'))}
  <div class="line"></div><p class="note">${T('在工具台管理运行入口，Orbit 记录版本、验证和交付。','Launch from Tool Hub. Track versions, checks and handoffs in Orbit.')}</p></section></div></div>`;
 }

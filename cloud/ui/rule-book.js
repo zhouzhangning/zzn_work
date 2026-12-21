@@ -83,6 +83,7 @@ function createRuleBook({ load, save, manage }) {
   const status = () => dirty() ? L('尚未保存','Unsaved') : doc.categories == null ? L('预置模板','Starter template') : L('已同步','Synced');
   function editor() {
     if (!draft) return empty(filter.trim() ? L('没有匹配的守则，换个词试试。','No matches. Try another keyword.') : L('新建分类，写下常用守则。','Create a category to get started.'));
+    if(!canUse(8,2))return `<section class="rb-editor panel"><div class="ar-line"><h2>${E(draft.name)}</h2></div><p class="pre">${E(draft.text)}</p></section>`;
     return `<section class="rb-editor panel">
       <div class="rb-line">
         <input id="rbName" aria-label="${L('分类名称','Category name')}" maxlength="36" placeholder="${L('分类名称','Category name')}" value="${E(draft.name)}">
