@@ -1,0 +1,69 @@
+/* Keep report and linked-task controls above the card title's full-card hit area. */
+.lib .lr-task, .lib .lr-reports { position: relative; z-index: 1 }
+.lib .lr-linked { max-width: 100%; flex: 1; min-width: 80px }
+.lib .lr-task, .lib .lr-product {
+  color: var(--accent);
+  font-size: 12px;
+  min-width: 0;
+  max-width: 100%;
+  gap: 5px;
+}
+.lib .lr-task:hover, .lib .lr-product:hover { text-decoration: underline }
+.lib .gallery .card { display: flex; flex-direction: column }
+.lib .card > .lr-reports {
+  border-top: 1px solid var(--line);
+  margin: auto 16px 0;
+  padding: 12px 0 16px;
+}
+.lib .lr-summary, .lib .lr-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.lib .lr-summary { color: var(--sub); font-size: 12px; line-height: 1.6 }
+.lib .lr-summary b { color: var(--text); font-weight: 650 }
+.lib .lr-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.lib .card .lr-picker { margin-bottom: 8px }
+.lib .lr-picker select { min-width: 0; flex: 1; height: 30px; padding: 0 8px; margin: 0; font-size: inherit }
+.lib .lr-buttons { margin-top: 12px }
+.lib .lr-buttons .btn {
+  flex: 1 1 92px;
+  color: var(--accent);
+  padding: 0 6px;
+  gap: 5px;
+  box-shadow: none;
+}
+.lib .lr-buttons .btn:first-child { background: var(--active); border-color: transparent }
+.lib .lr-buttons .btn:hover { border-color: var(--accent) }
+.lib .stack > .lr-reports, .lib .table > .lr-reports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 18px 12px;
+}
+.lib .stack > .lr-reports {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.lib :is(.table, .stack) > .lr-reports .lr-summary { justify-content: start; gap: 14px }
+.lib :is(.table, .stack) > .lr-reports .lr-buttons { flex: 0 1 220px; margin-top: 0 }
+@media (max-width: 900px) {
+  .lib .table > .lr-reports { position: sticky; left: 0; width: 100% }
+}
+@media (max-width: 620px) {
+  .lib :is(.table, .stack) > .lr-reports .lr-buttons { flex-basis: 100% }
+}

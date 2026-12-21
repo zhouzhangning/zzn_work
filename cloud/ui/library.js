@@ -1,4 +1,8 @@
 'use strict';
+function reportProductName(product){return libUI.reportProductName(product)}
+function mountLibraryReports(){return libUI.mountLibraryReports()}
+function resetLibraryReports(){libUI.resetLibraryReports()}
+
 // All library edits go through change(). The v2 workspace is read only here.
 function createLibrary(){
  const T=L,icon=I,text=E,tr=x=>Array.isArray(x)?x[EN?1:0]:x;
@@ -10,7 +14,7 @@ function createLibrary(){
  let tools=[],deliveries=[],activity=[],current='',section='overview',mode='grid',filter='all',search='',scope='all';
  const tool=id=>tools.find(t=>t.id===id),getTool=()=>tool(current);
  const origin=t=>t.repo,pathFor=t=>t.path;
- const projectName=id=>pBy(id)?.name||T('原项目暂不可用','Project unavailable');
+ const projectName=id=>pBy(id)?.name||T('原任务暂不可用','Task unavailable');
  const verified=t=>t.releases.filter(r=>r.state===1);
  const latest=t=>t.releases.find(r=>r.state===0);
  const favs=()=>tools.filter(t=>t.fav);
@@ -20,8 +24,10 @@ function createLibrary(){
   if(doc.format!=='orbit-tools-1'||![doc.tools,doc.activity,doc.deliveries].every(Array.isArray))throw Error(errText(422));
   data=doc;counter=revision;snapshotOK=backedUp;
   ({tools,deliveries,activity}=doc);
+  productIndex=null;
  }
  async function load(serial){
+  resetLibraryReports();
   ready=false;current='';filter=scope='all';search='';section='overview';
   acceptLibrary(blankLibrary(),-1,true);
   try{
@@ -72,7 +78,7 @@ function createLibrary(){
   modal(title,'<div class="lib stack">'+body+'</div>',submit?submitBtn(submit):'',drawer,fn);
  }
  function view(){
-  if(!ready)return empty(T('工具库暂不可用，原有项目仍可使用。','Library unavailable. Projects are still available.')+B('reload',T('重新连接','Reconnect'),'RefreshCw'));
+  if(!ready)return empty(T('工具库暂不可用，原有任务仍可使用。','Library unavailable. Tasks are still available.')+B('reload',T('重新连接','Reconnect'),'RefreshCw'));
   return '<div class="lib">'+(getTool()?detail():library())+'</div>';
  }
  function sidebar(){
@@ -98,7 +104,7 @@ function createLibrary(){
   const linked=tools.flatMap(t=>currentLinks(t.id).filter(d=>d.pr===id));
   const events=activity.filter(a=>a.pr===id);
   if(!events.length&&!linked.length)return '';
-  return '<hr><div class="section apart"><h3>'+T('关联工具','Linked tools')+'</h3>'+B('lib',T('代码工具库','Code library'),'Boxes','quiet')+'</div><div class="lib">'+
+  return '<hr><div class="section apart"><h3>'+T('关联工具','Linked tools')+'</h3>'+B('lib',T('工具库','Tool library'),'Boxes','quiet')+'</div><div class="lib">'+
    linked.map(d=>B('open:'+d.id,stamp(tool(d.id))+'<b class="grow">'+E(tool(d.id).name)+'</b>'+(d.v?'<span class="tag">'+ver(d.v)+'</span>':'')+state(d),'','entry')).join('')+
    (events.length?'<div class="section"><h3>'+T('工具动态','Tool updates')+'</h3></div>'+events.map(a=>`<div class="history"><small>${a.d}　${E(tool(a.id).name)}　${a.v?ver(a.v):''}</small><p class="pre">${E(a.body)}</p></div>`).join(''):'')+'</div>';
  }
@@ -106,6 +112,86 @@ function createLibrary(){
   if(!ready)return T('工具库暂不可用','Library unavailable');
   return T('工具库','Library')+(mine()?' · v'+counter:'')+(snapshotOK?'':T(' · 检查备份',' · Check backups'));
  }
+
+// Product names come from the library. Never derive an identifier from a fuzzy title match.
+let productIndex=null,reportTotals=null,reportRequest=null,reportExpiry=0,reportFailed=false;
+const selectedProducts=new Map();
+const canSeeReports=()=>ready&&mine()&&admin();
+const onLibraryPage=()=>canSeeReports()&&tab===4&&!reviewing&&!loginMode;
+const reportSelector='.lib [data-library-report]';
+function resetLibraryReports(){
+ selectedProducts.clear();
+ productIndex=reportTotals=reportRequest=null;
+ reportExpiry=0;reportFailed=false;
+}
+function productOwners(){
+ if(productIndex)return productIndex;
+ const owners=new Map(),names=new Map();
+ for(const t of tools){
+  owners.set(t.id,t);
+  names.set(t.name,names.has(t.name)?null:t);
+ }
+ for(const t of tools)if(t.slug&&!owners.has(t.slug))owners.set(t.slug,t);
+ for(const [name,t] of names)if(t&&!owners.has(name))owners.set(name,t);
+ return productIndex=owners;
+}
+function reportProductName(product){
+ return canSeeReports()?productOwners().get(product)?.name||product:product;
+}
+function productAliases(t){
+ const owners=productOwners();
+ return [...new Set([t.slug,t.id,t.name])].filter(p=>owners.get(p)===t&&reportTotals?.has(p));
+}
+function productFor(t,aliases=productAliases(t)){
+ if(aliases.length)return aliases.includes(selectedProducts.get(t.id))?selectedProducts.get(t.id):aliases[0];
+ // New integrations need a stable product that the upload API accepts.
+ return productOwners().get(t.slug)===t&&t.slug.length<=64&&/^[\p{L}\p{M}\p{N} ._#+():-]+$/u.test(t.slug)&&t.slug===t.slug.trim()?t.slug:t.id;
+}
+const reportDate=new Intl.DateTimeFormat(EN?'en-GB':'zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+function reportContent(t){
+ if(reportFailed)return '<div class="lr-summary">'+T('问题统计暂不可用','Reports unavailable')+
+  B('retryReports',T('重试','Retry'),'RefreshCw','action')+'</div>';
+ if(!reportTotals)return '<div class="lr-summary">'+T('正在加载问题统计…','Loading reports…')+'</div>';
+ const aliases=productAliases(t),product=productFor(t,aliases),stats=reportTotals.get(product);
+ const picker=aliases.length>1?`<label class="lr-picker" data-a="lib:chooseProduct">${T('上报标识','Product')}<select data-report-tool="${E(t.id)}">${selectOpts(aliases.map(p=>[p,p]),product)}</select></label>`:'';
+ const meta=stats?'<span>'+T('最近 ','Last ')+E(reportDate.format(stats.lastAt))+'</span>':
+  B('product:'+t.id,'<span class="clip">product · '+E(product)+'</span>','Copy','lr-product',T('复制上报标识 ','Copy product ')+product);
+ return picker+`<div class="lr-summary"><span><b>${stats?.groups||0}</b> ${T('个问题','issues')} · <b>${stats?.count||0}</b> ${T('次上报','reports')}</span>${meta}</div>
+ <div class="lr-buttons">${B('summary:'+t.id,T('问题汇总','Issues'),'List')}${B('events:'+t.id,T('上报记录','Reports'),'ReportClock')}</div>`;
+}
+function reportSlot(t){
+ return canSeeReports()?`<div class="lr-reports" data-library-report="${E(t.id)}">${reportContent(t)}</div>`:'';
+}
+async function mountLibraryReports(){
+ if(!onLibraryPage()||reportRequest||Date.now()<reportExpiry||!document.querySelector(reportSelector))return;
+ const request=reportRequest={serial:viewSerial,actor};
+ const active=()=>request===reportRequest&&request.serial===viewSerial&&request.actor===actor&&canSeeReports();
+ try{
+  const {items}=await api('reports');
+  if(!active())return;
+  // Keep only counts and timestamps, never the diagnostic payloads.
+  const totals=new Map();
+  for(const {product,count,lastAt} of items){
+   const row=totals.get(product)||{groups:0,count:0,lastAt:0};
+   row.groups++;row.count+=count;row.lastAt=Math.max(row.lastAt,lastAt);
+   totals.set(product,row);
+  }
+  reportTotals=totals;reportFailed=false;reportExpiry=Date.now()+30000;
+ }catch{
+  if(!active())return;
+  reportFailed=true;reportExpiry=Date.now()+10000;
+ }finally{
+  if(reportRequest===request)reportRequest=null;
+ }
+ if(!onLibraryPage())return;
+ const byId=new Map(tools.map(t=>[t.id,t]));
+ for(const el of document.querySelectorAll(reportSelector)){
+  const t=byId.get(el.dataset.libraryReport);
+  if(t)el.innerHTML=reportContent(t);
+ }
+}
+
+icons.ReportClock='<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
 
 Object.assign(icons,{"FileSpreadsheet":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M8 13h2\"/><path d=\"M14 13h2\"/><path d=\"M8 17h2\"/><path d=\"M14 17h2\"/>","ReceiptText":"<path d=\"M13 16H8\"/><path d=\"M14 8H8\"/><path d=\"M16 12H8\"/><path d=\"M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z\"/>","Cuboid":"<path d=\"M10 22v-8\"/><path d=\"M2.336 8.89 10 14l11.715-7.029\"/><path d=\"M22 14a2 2 0 0 1-.971 1.715l-10 6a2 2 0 0 1-2.138-.05l-6-4A2 2 0 0 1 2 16v-6a2 2 0 0 1 .971-1.715l10-6a2 2 0 0 1 2.138.05l6 4A2 2 0 0 1 22 8z\"/>","AudioLines":"<path d=\"M2 10v3\"/><path d=\"M6 6v11\"/><path d=\"M10 3v18\"/><path d=\"M14 8v7\"/><path d=\"M18 5v13\"/><path d=\"M22 10v3\"/>","SquareTerminal":"<path d=\"m7 11 2-2-2-2\"/><path d=\"M11 13h4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/>","Library":"<path d=\"m16 6 4 14\"/><path d=\"M12 6v14\"/><path d=\"M8 8v12\"/><path d=\"M4 4v16\"/>","Verified":"<path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z\"/><path d=\"m9 12 2 2 4-4\"/>","FolderOpen":"<path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/>","Tag":"<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","ArrowLeft":"<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>","FileJson":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1\"/><path d=\"M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1\"/>","ChevronDown":"<path d=\"m6 9 6 6 6-6\"/>","LayoutGrid":"<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/>","RefreshCw":"<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>","Star":"<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>","FlaskConical":"<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>","Edit":"<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"/><path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\"/>","PackageCheck":"<path d=\"M12 22V12\"/><path d=\"m16 17 2 2 4-4\"/><path d=\"M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753\"/><path d=\"M3.29 7 12 12l8.71-5\"/><path d=\"m7.5 4.27 8.997 5.148\"/>","GitBranch":"<path d=\"M15 6a9 9 0 0 0-9 9V3\"/><circle cx=\"18\" cy=\"6\" r=\"3\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/>","GitCommitHorizontal":"<circle cx=\"12\" cy=\"12\" r=\"3\"/><line x1=\"3\" x2=\"9\" y1=\"12\" y2=\"12\"/><line x1=\"15\" x2=\"21\" y1=\"12\" y2=\"12\"/>","ShieldCheck":"<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/><path d=\"m9 12 2 2 4-4\"/>","Link2":"<path d=\"M9 17H7A5 5 0 0 1 7 7h2\"/><path d=\"M15 7h2a5 5 0 1 1 0 10h-2\"/><line x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\"/>","Pin":"<path d=\"M12 17v5\"/><path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\"/>","Type":"<path d=\"M12 4v16\"/><path d=\"M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2\"/><path d=\"M9 20h6\"/>","Monitor":"<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\"/><line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\"/><line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\"/>","CircleCheck":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>","PackagePlus":"<path d=\"M12 22V12\"/><path d=\"M16 17h6\"/><path d=\"M19 14v6\"/><path d=\"M21 10.535V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.675-.955\"/><path d=\"M3.29 7 12 12l8.71-5\"/><path d=\"m7.5 4.27 8.997 5.148\"/>","FilePlus":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M9 15h6\"/><path d=\"M12 18v-6\"/>","Archive":"<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>","Trash2":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","CheckCheck":"<path d=\"M18 6 7 17l-5-5\"/><path d=\"m22 10-7.5 7.5L13 16\"/>"});
 // Views
@@ -128,9 +214,8 @@ const greyText=s=>'<p class="note">'+s+'</p>';
 const back=()=>B('lib',T('返回工具库','Back to library'),'ArrowLeft','back');
 const tablehead=a=>'<div class="tr">'+a.map(v=>'<span>'+v+'</span>').join('')+'</div>';
 function library(){
- const reports=mine()&&admin()?B('reports',T('问题报告','Issue reports'),'Inbox','btn'):'';
- if(!tools.length)return header(T('代码工具库','Code library'),reports)+firstLibraryUse();
- return header(T('代码工具库','Code library'),reports+B('import',T('从工具台导入','Import manifest'),'FileJson','btn')+B('add',T('登记工具','Add tool'),'Plus','btn primary'))+
+ if(!tools.length)return header(T('工具库','Tool library'))+firstLibraryUse();
+ return header(T('工具库','Tool library'),B('import',T('从工具台导入','Import manifest'),'FileJson','btn')+B('add',T('登记工具','Add tool'),'Plus','btn primary'))+
  `<div class="split filterbar"><div class="chips">${[['all',T('全部工具','All tools'),tools.length],['stars',T('星标','Starred'),favs().length],['todo',T('待验证','Pending'),tools.filter(latest).length]].map(([v,n,num])=>B('filter:'+v,n+' <span class="tiny">'+num+'</span>','','chip '+(filter===v?'selected':''))).join('')}</div>
  <div class="libBar controls"><div class="search">${icon('Search',16)}<input id="find" value="${E(search)}" placeholder="${T('搜索名称、用途、技术栈…','Search tools or stack…')}" aria-label="Search"><button type="button" data-a="lib:clearSearch" class="ico" aria-label="${T('清空搜索','Clear search')}" ${search?'':'hidden'}>${icon('X',14)}</button></div>
  <div class="select"><select aria-label="Type" id="scope">${selectOpts([['all',T('全部类型','All types')],...types.map((a,i)=>[i,tr(a)])],scope)}</select>${icon('ChevronDown',14)}</div>
@@ -140,20 +225,27 @@ function matches(){
  const q=search.trim().toLowerCase();
  return tools.filter(t=>(filter==='all'||filter==='stars'&&t.fav||filter==='todo'&&latest(t))&&(scope==='all'||t.type===+scope)&&matchText(t,q));
 }
+function cardTasks(t){
+ const links=currentLinks(t.id);
+ const p=canUse(1)&&links.length===1&&pBy(links[0].pr);
+ const label=p?B('project:'+p.id,'<span class="clip">'+E(p.name)+'</span>','Layers','lr-task',T('关联任务 · ','Linked task · ')+p.name):
+  icon('Layers',14)+links.length+' '+T('个任务','tasks');
+ return '<div class="row lr-linked">'+label+'</div>';
+}
 function results(){
  const list=matches();
  if(!list.length)return empty(T('找不到匹配的工具','No matching tools')+B('clear',T('清除筛选','Reset filters'),'RefreshCw'));
- if(mode==='list')return `<div class="table">${tablehead([T('工具名称','Tool'),T('技术栈','Stack'),T('推荐版本','Recommended'),T('候选版本','Candidate'),T('关联项目','Projects'),''])}
- ${list.map(t=>`<button class="tr" data-a="lib:open:${t.id}"><span class="row">${stamp(t)}<span><b>${text(t.name)}</b><small>${E(tr(types[t.type]))}</small></span></span><span>${E(t.stack.join(' · ')||'—')}</span><span>${versionMark(t)}</span><span>${latest(t)?ver(latest(t).v):'—'}</span><span>${currentLinks(t.id).length}</span>${icon('ChevronRight',16)}</button>`).join('')}</div>`;
+ if(mode==='list')return `<div class="table">${tablehead([T('工具名称','Tool'),T('技术栈','Stack'),T('推荐版本','Recommended'),T('候选版本','Candidate'),T('关联任务','Tasks'),''])}
+ ${list.map(t=>`<button class="tr" data-a="lib:open:${t.id}"><span class="row">${stamp(t)}<span><b>${text(t.name)}</b><small>${E(tr(types[t.type]))}</small></span></span><span>${E(t.stack.join(' · ')||'—')}</span><span>${versionMark(t)}</span><span>${latest(t)?ver(latest(t).v):'—'}</span><span>${currentLinks(t.id).length}</span>${icon('ChevronRight',16)}</button>${reportSlot(t)}`).join('')}</div>`;
  return `<div class="gallery">${list.map(t=>`<article class="card" data-a="lib:open:${t.id}">
  <div class="cover">${cover(t.kind,'card'+t.id)}</div>
  ${ib('star:'+t.id,'Star',t.fav?T('取消星标','Unstar'):T('加入星标','Star tool'),'fave '+(t.fav?'yes':''))}
  <div class="content"><div class="split"><button class="cardtitle clip" data-a="lib:open:${t.id}" title="${text(t.name)}">${text(t.name)}</button>${versionMark(t)}</div>
  <p class="desc">${text(t.desc)}</p>
  <div class="row tags"><span class="tag">${E(tr(types[t.type]))}</span>${t.stack.slice(0,2).map(k=>'<span class="tag clip">'+E(k)+'</span>').join('')}</div>
- <div class="foot split"><div class="row">${icon('Layers',14)}${currentLinks(t.id).length} ${T('个项目','projects')}</div>
+ <div class="foot split">${cardTasks(t)}
  <div class="row">${latest(t)&&t.version?'<span style="color:var(--orange)" class="row">'+icon('FlaskConical',14)+ver(latest(t).v)+' '+T('待验证','pending')+'</span>':'<span>'+T('更新于 ','Updated ')+short(t.day)+'</span>'}</div></div></div>
- </article>`).join('')}</div>`;
+ ${reportSlot(t)}</article>`).join('')}</div>`;
 }
 function ref(n,code,key,cls=''){
  return `<div class="ref split ${cls}"><div class="grow"><div class="muted">${n}</div><code>${E(code||'—')}</code></div>${code?ib('copy:'+key,'Copy',T('复制','Copy')):''}</div>`
@@ -176,12 +268,13 @@ function overview(t){
  return `<div class="cols"><div class="stack"><section class="panel">${sect(T('版本概况','Release status'),B('tab:releases',T('查看全部','View all')+icon('ChevronRight',13),'','action'))}
  <div class="vboxes">${vbox(t,best,true)+vbox(t,cand,false)}</div>
  ${best?'<div class="row note" style="margin-top:16px;align-items:flex-start"><span style="margin-top:3px;color:var(--green)">'+icon('ShieldCheck',16)+'</span><span>'+T('推荐版验证　','Verification · ')+text(best.proof)+'</span></div>':''}</section>
- <section class="panel">${sect(T('应用项目','Used in projects')+' <span class="muted">'+links.length+'</span>',B('link',T('关联项目','Link projects'),'Link2','action'))}
- <div class="rows">${links.map(d=>`<button class="entry" data-a="lib:project:${d.pr}" ${pBy(d.pr)?"":"disabled"}><span class="stamp" style="--c:${palette[pBy(d.pr)?.c??6]}">${icon('Layers',16)}</span><div class="grow"><b>${E(projectName(d.pr))}</b><div class="muted">${text(d.who)}${d.d?" · "+d.d:""}</div></div><span class="tag">${ver(d.v)}</span>${state(d)}${icon('ChevronRight',14)}</button>`).join('')||'<p class="note">'+T('可以直接关联项目，无需先登记版本。','Link projects with or without a version.')+'</p>'}</div></section>
+ ${reportSlot(t)}
+ <section class="panel">${sect(T('关联任务','Linked tasks')+' <span class="muted">'+links.length+'</span>',B('link',T('关联任务','Link tasks'),'Link2','action'))}
+ <div class="rows">${links.map(d=>`<button class="entry" data-a="lib:project:${d.pr}" ${pBy(d.pr)?"":"disabled"}><span class="stamp" style="--c:${palette[pBy(d.pr)?.c??6]}">${icon('Layers',16)}</span><div class="grow"><b>${E(projectName(d.pr))}</b><div class="muted">${text(d.who)}${d.d?" · "+d.d:""}</div></div><span class="tag">${ver(d.v)}</span>${state(d)}${icon('ChevronRight',14)}</button>`).join('')||'<p class="note">'+T('可以直接关联任务，无需先登记版本。','Link tasks with or without a version.')+'</p>'}</div></section>
  <section class="panel">${sect(T('最近动态','Latest activity'),B('tab:history',T('全部记录','All updates')+icon('ChevronRight',13),'','action'))+logs(t,2)}</section></div>
  <div class="stack"><section class="panel">${sect(T('源码与运行','Code & run'),B('tab:assets',T('全部资料','All files')+icon('ChevronRight',13),'','action'))}
  ${ref(T('本机目录','Local folder'),pathFor(t),'folder')+ref(T('代码仓库','Repository'),origin(t),'repo')+ref(T('开发启动命令 · 仅供复制','Run locally · copy only'),t.cmd,'cmd','cmd')}</section>
- <section class="panel memo">${sect('<span class="row">'+icon('Pin',16)+T('下次继续','Pick up here')+'</span>',B('memo',T('编辑','Edit'),'Pencil','action'))}<p class="note copytext">${text(t.next)||T('写下下次从哪里开始。','Leave your next step here.')}</p><small>${T('个人备忘 · 不进周报','Personal note · Excluded from reports')}</small>${mine()&&canUse(7)?tasks.forTool(t):''}</section>
+ <section class="panel memo">${sect('<span class="row">'+icon('Pin',16)+T('下次继续','Pick up here')+'</span>',B('memo',T('编辑','Edit'),'Pencil','action'))}<p class="note copytext">${text(t.next)||T('写下下次从哪里开始。','Leave your next step here.')}</p><small>${T('个人备忘 · 不进周报','Personal note · Excluded from reports')}</small></section>
  <section class="panel">${sect(T('使用说明','Usage'))+fact(T('工具类型','Type'),E(tr(types[t.type])))+fact(T('技术栈','Stack'),E(t.stack.join(' · ')))+fact(T('输入','Input'),text(t.io[0]))+fact(T('输出','Output'),text(t.io[1]))+fact(T('登记来源','Source'),t.slug?'ZZN Tool Hub':T('手工登记','Manual'))}
  <div class="line"></div><p class="note">${T('在工具台管理运行入口，Orbit 记录版本、验证和交付。','Launch from Tool Hub. Track versions, checks and handoffs in Orbit.')}</p></section></div></div>`;
 }
@@ -195,11 +288,11 @@ function releaseView(t){
  <div class="table rel">${tablehead([T('版本 / 提交','Version / commit'),T('验证状态','Status'),T('改动与验证依据','Changes and evidence'),T('登记日期','Recorded'),T('操作','Actions')])}
  ${t.releases.map((r,i)=>`<div class="tr"><span><b>${ver(r.v)}</b>${t.version===r.v?' <small class="accent">'+T('推荐使用','Recommended')+'</small>':''}<small class="mono">${E(r.hash||'—')}</small></span>${stage(r)}<div class="copytext">${text(r.why)}<small>${text(r.proof||T('暂无验证记录','Not yet checked'))}</small></div><span class="sub">${r.date}</span>${B('check:'+i,r.state===0?T('去验证','Verify'):T('详情','Details'),'','action')}</div>`).join('')||empty(T('暂无版本记录','No releases recorded'))}</div>
  <div class="split under" style="margin-bottom:15px"><div class="row"><h2>${T('交付台账','Handoffs')}</h2><span class="number">${ds.length}</span></div>${B('ship',T('登记交付','Record handoff'),'Plus','btn primary')}</div>
- <div class="table ships">${tablehead([T('工作项目','Project'),T('交付版本','Version'),T('接收方','Recipient'),T('交付日期','Date'),T('验收状态','Acceptance'),T('操作','Actions')])}
+ <div class="table ships">${tablehead([T('工作任务','Task'),T('交付版本','Version'),T('接收方','Recipient'),T('交付日期','Date'),T('验收状态','Acceptance'),T('操作','Actions')])}
  ${ds.map(d=>`<div class="tr"><span><b>${E(projectName(d.pr))}</b>${t.version&&t.version!==d.v&&d.status<2?'<small>'+T('与推荐版本不同','Different from recommended')+'</small>':''}</span><span class="mono">${ver(d.v)}</span><span>${text(d.who)}</span><span class="sub">${d.d}</span>${state(d)}${d.status===0?B('accept:'+deliveries.indexOf(d),T('处理验收','Review'),'','action'):B('receipt:'+deliveries.indexOf(d),T('详情','Details'),'','action')}</div>`).join('')||empty(T('尚未登记交付','No handoffs recorded'))}</div>`;
 }
 function assets(t){
- return `<div class="cols"><section class="panel">${sect(T('项目位置与启动方式','Locations & startup'),B('edit',T('编辑','Edit'),'Pencil','action'))+ref(T('源代码目录','Source directory'),pathFor(t),'folder')+ref(T('仓库地址','Repository'),origin(t),'repo')+ref(T('开发启动命令 · 仅供复制','Run command · copy only'),t.cmd,'cmd','cmd')+ref(T('说明文档','Documentation'),t.doc??(pathFor(t)?pathFor(t)+'\\README.md':''),'doc')}</section>
+ return `<div class="cols"><section class="panel">${sect(T('源码位置与启动方式','Locations & startup'),B('edit',T('编辑','Edit'),'Pencil','action'))+ref(T('源代码目录','Source directory'),pathFor(t),'folder')+ref(T('仓库地址','Repository'),origin(t),'repo')+ref(T('开发启动命令 · 仅供复制','Run command · copy only'),t.cmd,'cmd','cmd')+ref(T('说明文档','Documentation'),t.doc??(pathFor(t)?pathFor(t)+'\\README.md':''),'doc')}</section>
  <div class="stack"><section class="panel">${sect(T('交付包索引','Build artifacts'))}${verified(t).map(x=>ref(ver(x.v),x.pack,'package'+t.releases.indexOf(x))).join('')||greyText(T('暂无验证版本','No verified release'))}</section><div class="hint">${T('只登记引用，原文件仍放在原处。路径和命令仅供复制。','References only. Paths and commands are copy only.')}</div></div></div>`;
 }
 const input=(k,title,value='',placeholder='',req=false)=>`<label>${title}<input name="${k}" placeholder="${E(placeholder)}" value="${E(value)}" ${req?'required':''} maxlength="260"></label>`;
@@ -214,7 +307,7 @@ const versionNo=s=>{const v=s.replace(/^v(?=\d)/i,'');need(/^[a-zA-Z0-9][a-zA-Z0
 
 function firstLibraryUse(){
  return `<section class="panel startLib"><div class="stack">${cover(5,'welcome')}<h2>${T('登记你的第一个工具','Add your first tool')}</h2>
- <p class="note">${T('先记下名字和用途。源码目录、版本、项目关联都可以稍后补充。个人脚本也能独立保存。','Start with a name and purpose. Add source folders, versions and projects whenever you need them.')}</p>
+ <p class="note">${T('先记下名字和用途。源码目录、版本、任务关联都可以稍后补充。个人脚本也能独立保存。','Start with a name and purpose. Add source folders, versions and tasks whenever you need them.')}</p>
  <div class="row">${B('add',T('登记工具','Add tool'),'Plus','btn primary')+B('import',T('从工具台导入','Import manifest'),'FileJson')}</div></div></section>`;
 }
 function toolForm(edit=false,from=null){
@@ -243,7 +336,7 @@ function toolForm(edit=false,from=null){
  },true);
 }
 function importer(){
- show(T('从工具台导入','Import manifest'),greyText(T('选择工具项目的 zzn-project.json。只提取标识、名称、用途、输入输出和版本。不会执行任何动作。','Select zzn-project.json. Only identity, purpose, input, output and version are read. Commands are ignored.'))+
+ show(T('从工具台导入','Import manifest'),greyText(T('选择工具目录中的 zzn-project.json。只提取标识、名称、用途、输入输出和版本。不会执行任何动作。','Select zzn-project.json. Only identity, purpose, input, output and version are read. Commands are ignored.'))+
  '<input type="file" id="manifest" accept=".json,application/json"><div id="preview"></div>');
  const upload=$('manifest');
  upload.onchange=async()=>{
@@ -295,27 +388,27 @@ function verify(t,i){
 }
 function linkProjects(t){
  const linked=currentLinks(t.id);
- if(!db.projects.filter(p=>!p.team).length)return show(T('关联工作项目','Link projects'),greyText(T('暂时没有项目。你可以先在「我的项目」中立项。','Create a project under Projects first.')));
- show(T('关联工作项目','Link projects'),intro(t)+greyText(T('开发中就可以关联项目。已有交付的项目自动保留。','Link during development. Delivered projects stay linked.'))+
+ if(!db.projects.filter(p=>!p.team).length)return show(T('关联任务','Link tasks'),greyText(T('暂时没有任务。请先到「我的任务」中新建任务。','Create a task in My tasks first.')));
+ show(T('关联任务','Link tasks'),intro(t)+greyText(T('开发中就可以关联任务。已有交付的任务自动保留。','Link during development. Delivered tasks stay linked.'))+
  db.projects.filter(p=>!p.team).map(p=>{
   const rel=linked.find(d=>d.pr===p.id);
   return rel&&rel.status!==-1?'<div class="split"><span>'+E(p.name)+'</span>'+state(rel)+'</div>':check('project'+p.id,E(p.name),!!rel)
  }).join(''),T('保存关联','Save links'),f=>change((d,x)=>{
   x.links=[...new Set([...x.links.filter(id=>!pBy(id)),...db.projects.filter(p=>!p.team).filter(p=>f['project'+p.id]||deliveries.some(a=>a.id===x.id&&a.pr===p.id)).map(p=>p.id)])];
- },T('项目关联已更新','Projects updated')));
+ },T('任务关联已更新','Linked tasks updated')));
 }
 
 function handoff(t){
  const choices=verified(t);
- if(!choices.length||!db.projects.filter(p=>!p.team).length)return show(T('登记交付','Record handoff'),greyText(!choices.length?T('请先登记版本并记录验证依据。','Record and verify a release first.'):T('请先在「我的项目」中立项。','Create a project under Projects first.')));
+ if(!choices.length||!db.projects.filter(p=>!p.team).length)return show(T('登记交付','Record handoff'),greyText(!choices.length?T('请先登记版本并记录验证依据。','Record and verify a release first.'):T('请先到「我的任务」中新建任务。','Create a task in My tasks first.')));
  const initial=currentLinks(t.id).find(d=>d.v!==t.version&&pBy(d.pr)&&d.status!==0)?.pr||db.projects.filter(p=>!p.team)[0].id;
- show(T('登记交付','Record handoff'),intro(t)+select('pr',T('工作项目','Project'),listOfProjects(),initial)+select('v',T('本次交付版本','Version delivered'),choices.map(r=>[r.v,'v'+r.v+(r.v===t.version?T('  ·  推荐','  ·  Recommended'):'')]),t.version)+
+ show(T('登记交付','Record handoff'),intro(t)+select('pr',T('工作任务','Task'),listOfProjects(),initial)+select('v',T('本次交付版本','Version delivered'),choices.map(r=>[r.v,'v'+r.v+(r.v===t.version?T('  ·  推荐','  ·  Recommended'):'')]),t.version)+
  input('who',T('接收部门或人员 *','Recipient *'),'','',true)+'<div id="previous" class="hint"></div>'+
  area('result',T('本次交付说明 *','Handoff note *'),'',T('例如，已交给方案组试用，等待复核。','e.g. The proposal team will review the build.'),true)+check('weekly',T('将这条说明用于本周汇报','Include this note in the weekly report'))+
- greyText(T('只写交付记录，不发送文件。验收通过后再切换项目使用的版本。','No files are sent. Acceptance updates the version in use.')),
+ greyText(T('只写交付记录，不发送文件。验收通过后再切换任务使用的版本。','No files are sent. Acceptance updates the version in use.')),
  T('保存交付记录','Save handoff'),f=>{
   need(f.who&&f.result,T('请补全接收方与交付说明。','Recipient and note required.'));
-  need(!deliveries.some(d=>d.id===t.id&&d.pr===f.pr&&d.status===0),T('该项目有待验收版本，请先处理。','Resolve the open handoff first.'));
+  need(!deliveries.some(d=>d.id===t.id&&d.pr===f.pr&&d.status===0),T('该任务有待验收版本，请先处理。','Resolve the open handoff first.'));
   return change((doc,x)=>{
    doc.deliveries.unshift({id:t.id,pr:f.pr,who:f.who,v:f.v,d:today(),status:0,result:f.result,proof:''});
    if(!x.links.includes(f.pr))x.links.push(f.pr);
@@ -345,10 +438,10 @@ function acceptance(i){
  });
 }
 function logUpdate(t){
- show(T('记录工具动态','Log update'),intro(t)+select('pr',T('关联工作项目','Project'),[['',T('独立工具维护','Maintenance')],...listOfProjects()],'')+
+ show(T('记录工具动态','Log update'),intro(t)+select('pr',T('关联任务','Task'),[['',T('独立工具维护','Maintenance')],...listOfProjects()],'')+
  select('ver',T('关联版本','Version'),[['',T('不关联版本','No version')],...t.releases.map(r=>[r.v,'v'+r.v+' · '+tr(statusNames[r.state])])],'')+
  area('body',T('做了什么，结果如何？','What changed?'),'',T('写一句可以直接放进周报的结果。','Write a concise, report-ready outcome.'),true)+check('weekly',T('纳入本周工作周报','Include in weekly report'))+
- '<div id="preview" class="hint tint"></div>'+greyText(T('同一条动态在工具和项目中展示，周报只计一次。不会自动附加路径、备忘和提交号。','One event appears in both places. Paths, memos and commits are omitted.')),
+ '<div id="preview" class="hint tint"></div>'+greyText(T('同一条动态在工具和任务中展示，周报只计一次。不会自动附加路径、备忘和提交号。','One event appears in both places. Paths, memos and commits are omitted.')),
  T('保存动态','Save update'),f=>{
   need(f.body,T('请填写进展。','Enter an update.'));
   return change((doc,x)=>{
@@ -368,7 +461,7 @@ function downloadLibrary(){
  a.download='Orbit-library-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 function backupPanel(){
- return ready?'<hr><h3>'+T('代码工具库','Code library')+'</h3>'+greyText(tools.length+T(' 个工具 · 单独备份和恢复，不更改项目记录。',' tools · Separate backup and restore. Projects stay unchanged.'))+
+ return ready?'<hr><h3>'+T('工具库','Tool library')+'</h3>'+greyText(tools.length+T(' 个工具 · 单独备份和恢复，不更改任务记录。',' tools · Separate backup and restore. Tasks stay unchanged.'))+
  B('download',T('导出工具库 JSON','Export library JSON'),'Download')+
  (mine()?B('backups',T('工具库快照与导入','Library snapshots and import'),'Database'):''):'';
 }
@@ -403,7 +496,7 @@ async function backups(){
  };
 }
 async function restoreLibrary(file){
- if(!mine()||!confirm(T('确认只恢复工具库？现有工具记录会自动另存，项目数据保持不变。','Restore the library only? Current tool records will be backed up.')))return;
+ if(!mine()||!confirm(T('确认只恢复工具库？现有工具记录会自动另存，任务数据保持不变。','Restore the library only? Current tool records will be backed up.')))return;
  pendingSave=true;
  try{
   const s=await api('library/restore?file='+encodeURIComponent(file),'POST',null,counter);
@@ -416,7 +509,16 @@ function reset(){current='';section='overview';filter='all';scope='all';search='
 function act(value){
  const [cmd,v]=value.split(':'),t=getTool();
  switch(cmd){
- case 'reports':if(mine()&&admin())return openReports();return;
+ case 'retryReports':
+  if(!onLibraryPage()||!reportFailed)return;
+  reportExpiry=0;return mountLibraryReports();
+ case 'summary':case 'events':case 'product':{
+  const item=tool(v);
+  if(!onLibraryPage()||!item||!reportTotals||reportFailed)return;
+  const product=productFor(item);
+  if(cmd==='product')return copy(product);
+  return openReportCenter(product,cmd==='events'?'events':'groups');
+ }
  case 'reload':return location.reload();
  case 'lib':return openTool();
  case 'open':return openTool(v);
@@ -431,7 +533,7 @@ function act(value){
  case 'edit':return toolForm(true);
  case 'import':return importer();
  case 'link':return linkProjects(t);
- case 'memo':return show(T('下次继续','Pick up here'),intro(t)+area('next',T('下次从哪里开始？','What’s next?'),t.next)+greyText(T('个人备忘仅在工具概览展示，不纳入项目和周报。','Shown here only. Excluded from projects and reports.')),T('保存备忘','Save note'),f=>change((doc,x)=>{x.next=f.next;x.day=today()},T('备忘已更新','Memo updated')));
+ case 'memo':return show(T('下次继续','Pick up here'),intro(t)+area('next',T('下次从哪里开始？','What’s next?'),t.next)+greyText(T('个人备忘仅在工具概览展示，不纳入任务和周报。','Shown here only. Excluded from tasks and weekly reports.')),T('保存备忘','Save note'),f=>change((doc,x)=>{x.next=f.next;x.day=today()},T('备忘已更新','Memo updated')));
  case 'note':return logUpdate(t);
  case 'week':return change(doc=>{doc.activity[+v].weekly=!doc.activity[+v].weekly},activity[+v].weekly?T('已移出周报','Removed from report'):T('已纳入对应周报','Included in report'));
  case 'release':return addRelease(t);
@@ -450,15 +552,27 @@ document.addEventListener('input',ev=>{
  if(ev.target.id!=='find')return;
  search=ev.target.value;
  $('results').innerHTML=results();
+ mountLibraryReports();
  document.querySelector('.lib .search .ico').hidden=!search;
 });
-document.addEventListener('change',ev=>{if(ev.target.id==='scope'){scope=ev.target.value;render()}});
+document.addEventListener('change',ev=>{
+ const el=ev.target;
+ if(el.id==='scope'){scope=el.value;render();return}
+ if(!el.dataset?.reportTool||!onLibraryPage())return;
+ const t=tool(el.dataset.reportTool);
+ if(!t||!productAliases(t).includes(el.value))return;
+ selectedProducts.set(t.id,el.value);
+ const slot=el.closest('[data-library-report]');
+ slot.innerHTML=reportContent(t);
+ slot.querySelector('select')?.focus();
+});
 document.addEventListener('keydown',ev=>{
  if(tab!==4||dialog.open||reviewing||loading||pendingSave||ev.key!=='Escape')return;
  if(current)openTool();else if($('find'))act('clearSearch');
 });
 mode=get('library.mode')==='list'?'list':'grid';
 return {load,view,act,sidebar,hits,appendReport,forProject,backupPanel,storage,
+ reportProductName,mountLibraryReports,resetLibraryReports,
  taskTools:()=>ready?tools.map(({id,name,next,links})=>({id,name,next,links})):[],
  home:()=>openTool(),state:()=>({current,section,filter,scope,search}),
  restoreState(s){
