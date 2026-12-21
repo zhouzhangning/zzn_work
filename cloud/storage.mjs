@@ -128,6 +128,10 @@ export class OrbitSpace extends DurableObject {
         return Response.json(this.snapshots.usage());
       }
       const latest = this.snapshots.latest();
+      if (params.has('revision')) {
+        if (params.get('revision') !== '1' || [...params].length !== 1) return fail(400);
+        return Response.json({revision:latest?.revision ?? 0});
+      }
       if (params.has('since')) {
         const since = params.get('since');
         if ([...params].length !== 1 || !/^\d+$/.test(since) || !Number.isSafeInteger(Number(since))) return fail(400);

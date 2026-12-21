@@ -2142,7 +2142,7 @@ async function commitWorkspace(draft) {
     try {
       accept(await api('workspace', 'PUT', JSON.stringify(privateDocument)));
     } catch (error) {
-      if (error.status !== 409 || !dialog.open || backup) throw error;
+      if (error.status !== 409 || !dialog.open || (backup && $('upload'))) throw error;
       const latest = await api('workspace');
       const merged = mergePersonalChanges(cleanImported(personal), cleanImported(privateDocument),
         cleanImported(latest.workspace));

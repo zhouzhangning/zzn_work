@@ -2,16 +2,34 @@
 let refreshingPersonal = false, partialAcknowledged = false;
 async function refreshPersonal() {
   const serial = viewSerial, base = revision;
-  const safe = () => actor && mine() && viewSerial === serial && !pendingSave && !storageError &&
-    !loading && !dialog.open && !window.teamKit.hasModal() && !reviewing;
-  if (!safe() || refreshingPersonal) return;
+  const available = () => actor && mine() && viewSerial === serial && !pendingSave && !storageError &&
+    !loading && !window.teamKit.hasModal() && !reviewing;
+  if (!available() || refreshingPersonal) return;
   refreshingPersonal = true;
   try {
+    if (dialog.open) {
+      const form = $('f');
+      if (!form || !form.querySelector('[type=submit]') || $('remoteChange')) return;
+      const [tasks,library] = await Promise.allSettled([
+        canUse(1) || canUse(2) ? api('workspace?revision=1') : null,
+        canUse(4) && libUI.isReady() ? api('library?revision=1') : null,
+      ]);
+      if (!available() || !dialog.open || form !== $('f')) return;
+      const changed = tasks.value?.revision > revision || library.value?.revision > libUI.revision();
+      if (!changed) return;
+      const note = document.createElement('p');
+      note.id = 'remoteChange';
+      note.className = 'tip';
+      note.textContent = L('其他窗口有更新，已保留你的输入。保存时将核对版本。','Changes in another window. Your input is preserved and will be checked on save.');
+      $('error').before(note);
+      dialog.addEventListener('close', checkAfterFocus, {once:true});
+      return;
+    }
     const [ws, library] = await Promise.allSettled([
       canUse(1) || canUse(2) ? api('workspace?since=' + base) : null,
       canUse(4) ? libUI.refresh(false) : false,
     ]);
-    if (!safe()) return;
+    if (!available() || dialog.open) return;
     const changed = ws.value && !ws.value.same && base === revision && ws.value.revision > base;
     if (changed) accept(ws.value);
     if (changed || library.value) {

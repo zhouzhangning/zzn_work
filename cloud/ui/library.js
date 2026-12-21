@@ -584,7 +584,7 @@ document.addEventListener('keydown',ev=>{
  if(current)openTool();else if($('find'))act('clearSearch');
 });
 mode=get('library.mode')==='list'?'list':'grid';
-return {load,refresh,isReady:()=>ready,view,act,sidebar,hits,appendReport,forProject,backupPanel,storage,
+return {load,refresh,isReady:()=>ready,revision:()=>counter,view,act,sidebar,hits,appendReport,forProject,backupPanel,storage,
  reportProductName,mountLibraryReports,resetLibraryReports,updateReportStats,
  reportTools:()=>canSeeReports()?tools.map(({id,name})=>({id,name})):[],
  taskTools:()=>ready?tools.map(({id,name,next,links})=>({id,name,next,links})):[],

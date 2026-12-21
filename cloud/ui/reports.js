@@ -108,7 +108,6 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
     const list = $('riItems'), detail = $('riDetail'), search = $('riSearch');
     const guide = $('riGuide'), credential = $('riKey'), notice = $('riCopy');
     const hint = $('riHint'), picker = $('riProduct'), status = $('riStatus'), refresh = $('riRefresh');
-    const retention = L('近 30 天最多保留 150 个问题，每个问题最多保留最近 5 条明细。','Up to 150 issues from the last 30 days, with up to five recent reports per issue.');
     const waiting = `<div class="ri-empty" role="status">${L('读取中…','Loading…')}</div>`;
     const filter = $('riFilter');
     search.value = saved.q || '';
@@ -267,13 +266,13 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
             <div class="ri-payload"><p>${E(item.message)}</p>${item.detail ? `<pre>${E(item.detail)}</pre>` : ''}</div>
           </details>`;
         }).join('')}
-        <p class="small ri-note">${legacy ? L('旧版仅保留最后一条样本，之前的上报没有明细。','Earlier versions kept only the last sample.') + ' ' : ''}${retention} · UTC+8</p>`;
+        ${legacy ? '<p class="small ri-note">'+L('旧版仅保留最后一条样本，之前的上报没有明细。','Earlier versions kept only the last sample.')+'</p>' : ''}`;
     }
 
     function binding(g) {
       const entry = products.get(g.product);
       const current = entry.tool || '', tools = libUI.reportTools();
-      const raw = `<div class="ri-summary"><span>product</span><code>${E(g.product)}</code></div>`;
+      const raw = `<div class="ri-summary"><span>${L('产品标识','Product ID')}</span><code>${E(g.product)}</code></div>`;
       if (!current && !entry.pending) return raw;
       if (!tools.length) return raw + '<p class="small">'+L('工具库暂无可关联的工具。','No tools are available to link.')+'</p>';
       const pending = entry.pending ? L('待关联','Unlinked') : L('已关联','Linked');

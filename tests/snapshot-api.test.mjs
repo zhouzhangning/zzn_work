@@ -44,12 +44,14 @@ test('revision polling, byte totals and read-only backup preview survive a resta
   for (const [kind, doc] of Object.entries(docs)) {
     const prefix = kind === 'library' ? 'library/' : '';
     assert.deepEqual(await get(kind + '?since=0'), { same: true, revision: 0 });
+    assert.deepEqual(await get(kind + '?revision=1'), {revision:0});
     assert.deepEqual(await get(kind + '?usage=1'),
       { revision: 0, versions: 0, bytes: 0, rawBytes: 0, storedBytes: 0 });
     for (const query of ['since=-1', 'since=1&since=2', 'since=2&usage=1', 'usage=0'])
       assert.equal((await api(kind + '?' + query)).status, 400);
     assert.equal((await api(kind, 'PUT', 0, doc)).status, 200);
     const [snapshot] = await get(prefix + 'backups');
+    assert.deepEqual(await get(kind + '?revision=1'), {revision:1});
     assert.equal(snapshot.size, size(doc));
     assert.equal((await api(kind, 'PUT', 1, empty[kind])).status, 200);
     await server.getWorker().evictDurableObject('OrbitSpace', { name: kind });

@@ -121,6 +121,19 @@ test('team scope and individual overrides are independent of project owner text'
   );
   assert.doesNotMatch(JSON.stringify(r), /owner001|union-|团队测试/);
 });
+test('archiving requires task management permission, is reversible and preserves progress', () => {
+  const { s, lin, fang, p, grant } = fixture();
+  const archive = { kind:'archive', pid:id, rev:p.rev, archived:true };
+  for (const uid of [lin,fang]) assert.throws(() => changeProject(s, uid, archive, p));
+  grant(lin,3);
+  const hidden = changeProject(s, lin, archive, p);
+  assert.equal(hidden.archived, true);
+  assert.deepEqual(hidden.logs, p.logs);
+  assert.throws(() => changeProject(s, OWNER, archive, hidden));
+  const shown = changeProject(s, OWNER, {...archive,rev:hidden.rev,archived:false}, hidden);
+  assert.equal(!!shown.archived, false);
+  assert.deepEqual(shown.logs, p.logs);
+});
 test('collaborators can append concurrently, never set the author, overwrite schedules or edit another author', () => {
   const { s, lin, fang, p } = fixture();
   const op = { kind: 'log', pid: id, rev: p.rev, log: { ...log, s: 2, node: 'attempt', author: OWNER } };
@@ -247,6 +260,12 @@ test('a real Workers runtime saves team projects separately, handles retry and r
     assert.equal((await api('team/project', token, { ...create, requestId })).status, 200);
   await server.getWorker().evictDurableObject('OrbitSpace', { name: 'org-v2' });
   const team = await (await api('team')).json();
+  const cached = await (await api('team?since=' + team.version)).json();
+  assert.equal(cached.same, true);
+  assert.equal(cached.version, team.version);
+  assert.equal(cached.teams, undefined);
+  assert.equal(cached.s, undefined);
+  assert.equal((await (await api('team?since=' + data.version)).json()).teams.length,1);
   assert.equal(
     (
       await api('team/manage', token, {
@@ -306,6 +325,9 @@ test('Worker enforces per-account private routing, revocation and a single owner
     cookies.push(token.split('=')[0] + '=' + value);
   }
   const [admin, collab, view, other] = cookies;
+  for (const path of ['workspace?usage=1','library?usage=1']) {
+    assert.equal((await api(path,collab,null,{'X-Orbit-Account':lin})).status,403);
+  }
 
   const reader = (cookie, uid, body) => api('reader', cookie, body, { 'X-Orbit-Account': uid });
   assert.equal((await api('reader', '')).status, 401);

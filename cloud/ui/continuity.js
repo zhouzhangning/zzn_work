@@ -51,7 +51,9 @@ function createFormRecovery() {
   // deduplicates the user's intentional second entry with identical text.
   function requestId(body) {
     if (!current()) return crypto.randomUUID();
-    const payload = JSON.stringify(body);
+    // Refreshing after a lost reply can advance the team's revision. The
+    // content and destination of an append still identify the same attempt.
+    const payload = JSON.stringify(['log','reply'].includes(body.kind) ? {...body,rev:undefined} : body);
     if (entry.payload !== payload) {
       entry.request = crypto.randomUUID();
       entry.payload = payload;
@@ -75,6 +77,9 @@ function createFormRecovery() {
     if (!saved) return;
     erase();
     if (saved.owner !== actor || !mine() || !(Date.now() < saved.expires) || reviewing) return;
+    let initial;
+    try { initial = JSON.parse(saved.initial); } catch { return; }
+    if (!initial || typeof initial !== 'object' || !saved.fields || typeof saved.fields !== 'object') return;
     const {op,id,index} = saved, p = pBy(id), r = reqBy(id);
     if (!actionAllowed(op + ':' + id) || (saved.created && (pBy(saved.created) || reqBy(saved.created)))) return;
     const row = p?.logs?.[index];
@@ -98,7 +103,10 @@ function createFormRecovery() {
       default: return;
     }
     if (!current()) return;
-    const initial = JSON.parse(saved.initial);
+    if ($('projectKind') && ['team','me'].includes(saved.fields.kind)) {
+      $('projectKind').value = saved.fields.kind;
+      syncType();
+    }
     for (const [name,value] of Object.entries(saved.fields)) {
       const input = form.elements.namedItem(name);
       if (input && !input.disabled && (initial[name] !== value || name === 'kind')) input.value = value;
