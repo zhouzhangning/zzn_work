@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import zlib from 'node:zlib';
 import { Snapshots } from '../cloud/snapshots.mjs';
 
 const text = new TextEncoder();
@@ -94,4 +95,43 @@ test('small parts stay raw and the daily plus recent retention policy keeps inde
   for (const row of files) assert.deepEqual(store.read(row), payload(row.revision));
   assert.equal(store.usage().versions, files.length);
   assert.equal(sql.exec('SELECT COUNT(*) AS n FROM parts').one().n, files.length);
+});
+
+test('a missing part in the latest snapshot does not prevent restoring a healthy earlier one', t => {
+  const { db, sql, tx } = fixture(t);
+  const store = new Snapshots(sql);
+  const good = text.encode(JSON.stringify({ notes: '资料'.repeat(2000) }));
+  tx(() => store.write(1, good));
+  tx(() => store.write(2, text.encode(JSON.stringify({ notes: '测试'.repeat(2000) }))));
+  db.exec('DELETE FROM parts WHERE revision=2 AND part=0');
+  assert.throws(() => store.read(store.latest()), /Incomplete snapshot/);
+  const bytes = store.read(store.list()[1]);
+  tx(() => store.write(3, bytes));
+  assert.deepEqual(store.read(store.latest()), good);
+  assert.equal(store.latest().revision, 3);
+  assert.throws(() => store.read(store.list()[1]), /Incomplete snapshot/);
+});
+
+test('a failed compression keeps raw parts readable, while a database error still aborts the save', t => {
+  const { db, sql, tx } = fixture(t);
+  const store = new Snapshots(sql);
+  const first = text.encode(JSON.stringify({ notes: 'a'.repeat(mib * 2) }));
+  const second = text.encode(JSON.stringify({ notes: 'b'.repeat(1000) }));
+  tx(() => store.write(1, first));
+  const compress = zlib.gzipSync;
+  let calls = 0;
+  const stub = t.mock.method(zlib, 'gzipSync', (...args) => {
+    if (++calls === 2) throw Error('compression unavailable');
+    return compress(...args);
+  });
+  tx(() => store.write(2, second));
+  stub.mock.restore();
+  assert.equal(calls, 2);
+  assert.ok(store.usage().storedBytes < store.usage().rawBytes);
+  assert.deepEqual(store.read(store.list()[1]), first);
+  assert.deepEqual(store.read(store.latest()), second);
+  db.exec("CREATE TRIGGER problem BEFORE UPDATE ON parts BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+  assert.throws(() => tx(() => store.write(3, first)), /write failed/);
+  assert.equal(store.latest().revision, 2);
+  assert.deepEqual(store.read(store.latest()), second);
 });

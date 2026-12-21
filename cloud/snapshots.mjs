@@ -1,4 +1,4 @@
-import { gzipSync, gunzipSync } from 'node:zlib';
+import zlib from 'node:zlib';
 
 const partSize = 1024 * 1024;
 const snapshotName = /^orbit-\d{8}-\d{6}-\d{3}-r\d+\.json$/;
@@ -52,7 +52,7 @@ export class Snapshots {
       const size = Math.min(partSize, row.size - offset);
       if (size <= 0 || part * partSize !== offset) throw new Error('Invalid snapshot part order');
       const stored = new Uint8Array(data);
-      const chunk = packed(stored) ? gunzipSync(stored, { maxOutputLength: size }) : stored;
+      const chunk = packed(stored) ? zlib.gunzipSync(stored, { maxOutputLength: size }) : stored;
       if (chunk.byteLength !== size) throw new Error('Invalid snapshot part size');
       bytes.set(chunk, offset);
       offset += size;
@@ -68,12 +68,22 @@ export class Snapshots {
     for (let part = 0; part * partSize < row.size; part++) {
       const size = Math.min(partSize, row.size - part * partSize);
       if (size < 256) continue;
-      const { data } = this.sql.exec(
+      const existing = this.sql.exec(
         'SELECT data FROM parts WHERE revision = ? AND part = ?', row.revision, part,
-      ).one();
-      const source = new Uint8Array(data);
+      ).toArray()[0];
+      // A damaged current version must not prevent restoring a healthy backup.
+      // Reads still check every part and never return an incomplete document.
+      if (!existing) continue;
+      const source = new Uint8Array(existing.data);
       if (packed(source) || source.byteLength !== size) continue;
-      const compressed = gzipSync(source, { level: 1 });
+      let compressed;
+      try {
+        compressed = zlib.gzipSync(source, { level: 1 });
+      } catch {
+        // Compression is optional. Leave the remaining raw parts untouched.
+        // Database errors outside this block still abort the entire save.
+        return;
+      }
       if (compressed.byteLength >= size) continue;
       this.sql.exec('UPDATE parts SET data = ? WHERE revision = ? AND part = ?',
         Uint8Array.from(compressed).buffer, row.revision, part);
