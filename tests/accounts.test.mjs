@@ -104,8 +104,9 @@ test('registration is isolated until reviewed, resubmission invalidates old deci
   const view = await (await api(member, uid, 'team')).json();
   assert.equal(view.admin, false);
   assert.ok(!view.s.registration && !view.s.reviewCount);
-  for (const path of ['access', 'tasks', 'reader', 'library', 'journal', 'dev-rules', 'backups'])
+  for (const path of ['access', 'tasks', 'reader', 'library', 'journal', 'dev-rules', 'backups', 'reports'])
     assert.equal((await api(member, uid, path)).status, 403, path);
+  assert.equal((await api(member, uid, 'reports/key', {})).status, 403);
   const change = {
     action: 'rights',
     id: uid,

@@ -1,0 +1,31 @@
+.lib .heading .libBar:has([data-a="lib:reports"]){flex-wrap:wrap}
+dialog.drawer.ri-drawer{width:min(640px,100%)}
+#reportInbox details{border:0;padding:0}
+#reportInbox summary{display:flex;align-items:center;gap:10px;list-style:none;margin:0;padding:13px 10px;border-radius:9px}
+#reportInbox summary::-webkit-details-marker{display:none}
+#reportInbox summary:hover{background:var(--wash)}
+#reportInbox summary>svg:last-child{color:var(--muted);flex:none}
+#reportInbox details[open]>summary>svg:last-child{transform:rotate(90deg)}
+#reportInbox .ri-api{border:1px solid var(--line);border-radius:10px}
+.ri-api summary{color:var(--accent)}
+.ri-api .stack{padding:4px 13px 13px}
+.ri-api code.grow{flex-basis:240px;font-size:13px;overflow-wrap:anywhere}
+#reportInbox pre{margin:0;padding:11px 13px;border-radius:8px;background:var(--wash);color:var(--text);font:13px/1.6 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+#riCopy{font-size:13px;color:var(--sub)}
+#riStatus{font-size:13px;color:var(--red);margin-top:10px}
+#riCopy:empty,#riStatus:empty{display:none}
+.ri-toolbar{margin:22px 0 7px}
+#riItems{margin-top:14px;border-top:1px solid var(--line)}
+#riItems .ri-item{border-bottom:1px solid var(--line)}
+.ri-label,.ri-message{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ri-label{font-size:12px}
+.ri-message{font-size:14px;color:var(--text);margin-top:3px}
+.ri-item[open] .ri-label,.ri-item[open] .ri-message{white-space:pre-wrap;overflow-wrap:anywhere}
+.ri-info{display:grid;justify-items:end;gap:4px;white-space:nowrap}
+.ri-info b{border-radius:6px;padding:1px 7px;background:var(--active);color:var(--accent);font-size:12px;font-variant-numeric:tabular-nums}
+.ri-detail{display:grid;gap:8px;padding:0 10px 14px;overflow-wrap:anywhere}
+@media(max-width:520px){
+  #reportInbox summary{gap:7px;padding-inline:6px}
+  .ri-info small{display:none}
+  .ri-detail{padding-inline:6px}
+}

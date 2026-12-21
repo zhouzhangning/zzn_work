@@ -128,8 +128,9 @@ const greyText=s=>'<p class="note">'+s+'</p>';
 const back=()=>B('lib',T('返回工具库','Back to library'),'ArrowLeft','back');
 const tablehead=a=>'<div class="tr">'+a.map(v=>'<span>'+v+'</span>').join('')+'</div>';
 function library(){
- if(!tools.length)return header(T('代码工具库','Code library'))+firstLibraryUse();
- return header(T('代码工具库','Code library'),B('import',T('从工具台导入','Import manifest'),'FileJson','btn')+B('add',T('登记工具','Add tool'),'Plus','btn primary'))+
+ const reports=mine()&&admin()?B('reports',T('问题报告','Issue reports'),'Inbox','btn'):'';
+ if(!tools.length)return header(T('代码工具库','Code library'),reports)+firstLibraryUse();
+ return header(T('代码工具库','Code library'),reports+B('import',T('从工具台导入','Import manifest'),'FileJson','btn')+B('add',T('登记工具','Add tool'),'Plus','btn primary'))+
  `<div class="split filterbar"><div class="chips">${[['all',T('全部工具','All tools'),tools.length],['stars',T('星标','Starred'),favs().length],['todo',T('待验证','Pending'),tools.filter(latest).length]].map(([v,n,num])=>B('filter:'+v,n+' <span class="tiny">'+num+'</span>','','chip '+(filter===v?'selected':''))).join('')}</div>
  <div class="libBar controls"><div class="search">${icon('Search',16)}<input id="find" value="${E(search)}" placeholder="${T('搜索名称、用途、技术栈…','Search tools or stack…')}" aria-label="Search"><button type="button" data-a="lib:clearSearch" class="ico" aria-label="${T('清空搜索','Clear search')}" ${search?'':'hidden'}>${icon('X',14)}</button></div>
  <div class="select"><select aria-label="Type" id="scope">${selectOpts([['all',T('全部类型','All types')],...types.map((a,i)=>[i,tr(a)])],scope)}</select>${icon('ChevronDown',14)}</div>
@@ -415,6 +416,7 @@ function reset(){current='';section='overview';filter='all';scope='all';search='
 function act(value){
  const [cmd,v]=value.split(':'),t=getTool();
  switch(cmd){
+ case 'reports':if(mine()&&admin())return openReports();return;
  case 'reload':return location.reload();
  case 'lib':return openTool();
  case 'open':return openTool(v);

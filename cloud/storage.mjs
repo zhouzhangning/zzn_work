@@ -1,4 +1,5 @@
 import { Organization } from './organization.mjs';
+import { Reports } from './reports.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { empty, validateLibrary, validateWorkspace } from './validate.mjs';
 import { TaskStore } from './tasks.mjs';
@@ -77,6 +78,11 @@ export class OrbitSpace extends DurableObject {
   organization(op, args) {
     this.org ??= new Organization(this.ctx, this.env);
     return this.org.execute(op, args);
+  }
+
+  reports(op, args) {
+    this.inbox ??= new Reports(this.ctx);
+    return this.inbox.execute(op, args);
   }
 
   alarm() {

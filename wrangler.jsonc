@@ -39,6 +39,14 @@
   ],
   "ratelimits": [
     {
+      "name": "REPORT_LIMIT",
+      "namespace_id": "1786302",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    },
+    {
       "name": "LOGIN_LIMIT",
       "namespace_id": "1786301",
       "simple": {

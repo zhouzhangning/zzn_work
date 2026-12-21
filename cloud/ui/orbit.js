@@ -248,7 +248,7 @@ function actionAllowed(action) {
   }
   if(op==='lib'){
     if(!canUse(4))return false;
-    if(['backups','restore'].includes(id))return false;
+    if(['backups','restore','reports'].includes(id))return false;
     if(id==='download')return extra(0);
     if(['release','check','ship','accept','receipt'].includes(id)&&!extra(2))return false;
     if(['link','project','ship'].includes(id)&&!canUse(1))return false;

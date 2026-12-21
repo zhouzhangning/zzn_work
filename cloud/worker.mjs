@@ -132,6 +132,52 @@ async function org(env, op, args = {}) {
   if (!response.ok) throw new Problem(response.status, response.error);
   return response.value;
 }
+
+// One bounded inbox, never a new object for each client-supplied product name.
+async function reports(env, op, args = {}) {
+  const result = await env.SPACES.getByName('reports-v1:u0').reports(op, args);
+  if (!result.ok) throw new Problem(result.status, result.error);
+  return result.value;
+}
+function reportKey(env) {
+  const key = env.ORBIT_REPORT_TOKEN;
+  return typeof key === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(key) && key !== env.ORBIT_KEY
+    ? key : '';
+}
+async function ingest(request, env, url) {
+  if (request.method !== 'POST') return locked(405);
+  if (url.search) return locked(400);
+  const key = reportKey(env);
+  if (!key) return locked(503);
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  if (!(await env.REPORT_LIMIT.limit({ key: ip })).success) return locked(429);
+  const auth = request.headers.get('Authorization') || '';
+  if (auth.length > 140 || !auth.startsWith('Bearer ') || !(await equalKeys(auth.slice(7), key)))
+    return locked(401);
+
+  const mime = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+  if (mime !== 'application/json' || request.headers.has('Content-Encoding')) return locked(415);
+  const limit = 8192;
+  if (Number(request.headers.get('Content-Length')) > limit) return locked(413);
+  // Limit actual bytes as well as declared size, including streaming clients.
+  const bytes = new Uint8Array(limit);
+  let size = 0;
+  for await (const chunk of request.body || []) {
+    if (size + chunk.byteLength > limit) return locked(413);
+    bytes.set(chunk, size);
+    size += chunk.byteLength;
+  }
+  let body;
+  try {
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)));
+  } catch {
+    return locked(400);
+  }
+  const source = (await mac(env.ORBIT_KEY, 'reports|' + ip)).slice(0, 16);
+  await reports(env, 'submit', { body, source });
+  // A write-only client gets neither existing counts nor report data.
+  return Response.json({ ok: true });
+}
 function cookie(request, name) {
   return (
     request.headers
@@ -185,6 +231,12 @@ async function handle(request, env, trace) {
     method = request.method;
   const local = url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname);
   if (!local && url.origin !== 'https://zznw.pages.dev') return locked(403);
+  // Native products have no browser Origin or login cookie. Do not relax the
+  // existing session/CSRF checks for any workspace route.
+  if (path === '/ingest/v1/reports') {
+    if (!env.ORBIT_KEY || (!local && env.ORBIT_KEY.startsWith('local-only-'))) return locked(503);
+    return ingest(request, env, url);
+  }
   const name = local ? 'orbit_local' : '__Host-orbit',
     flow = local ? 'orbit_flow' : '__Host-orbit-flow';
   const flags = '; Path=/; HttpOnly; SameSite=Strict' + (local ? '' : '; Secure');
@@ -367,6 +419,7 @@ async function handle(request, env, trace) {
       path === '/api/team/history' ||
       url.searchParams.has('export') ||
       path === '/api/access' ||
+      path === '/api/reports' ||
       path === '/api/journal';
     if (tracked || (method === 'GET' && rights.plan !== -1)) {
       trace.uid = uid;
@@ -375,6 +428,18 @@ async function handle(request, env, trace) {
       trace.method = method;
       trace.path = path;
       if (method === 'GET' && url.searchParams.get('export') === '1') trace.verb = 'export';
+    }
+    if (path === '/api/reports' || path === '/api/reports/key') {
+      if (expected !== uid) return locked(401);
+      if (uid !== 'u0') return locked(403);
+      const key = reportKey(env);
+      if (path === '/api/reports/key') {
+        if (method !== 'POST') return locked(405);
+        return key ? Response.json({ key }) : locked(503);
+      }
+      if (method !== 'GET') return locked(405);
+      const { items } = await reports(env, 'list');
+      return Response.json({ items, configured: !!key });
     }
     if (path === '/api/access' && ['GET', 'POST'].includes(method)) {
       if (expected !== uid) return locked(401);
@@ -476,6 +541,9 @@ async function handle(request, env, trace) {
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(org(env, 'cron'));
+    // Reuse the existing half-hour trigger. Prune even if uploads stop.
+    if (new Date(event.scheduledTime).getUTCHours() === 0 && new Date(event.scheduledTime).getUTCMinutes() === 0)
+      ctx.waitUntil(reports(env, 'prune'));
   },
   async fetch(request, env, ctx) {
     const trace = {};
