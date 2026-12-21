@@ -4,20 +4,12 @@ import { DurableObject } from 'cloudflare:workers';
 import { empty, validateLibrary, validateWorkspace } from './validate.mjs';
 import { TaskStore } from './tasks.mjs';
 import { DevRules } from './dev-rules.mjs';
+import { Snapshots } from './snapshots.mjs';
 
 const maxSize = 16 * 1024 * 1024;
-const partSize = 1024 * 1024;
-const snapshotName = /^orbit-\d{8}-\d{6}-\d{3}-r\d+\.json$/;
 
-function stamp(revision) {
-  // Snapshots and daily retention both use Beijing time.
-  const local = new Date(Date.now() + 8 * 3600000).toISOString();
-  return 'orbit-' + local.slice(0, 23).replace(/[-:]/g, '').replace(/[T.]/g, '-') +
-    '-r' + revision + '.json';
-}
-
-function state(revision, bytes) {
-  const prefix = '{"revision":' + revision + ',"backedUp":true,"workspace":';
+function state(revision, bytes, preview = false) {
+  const prefix = '{"revision":' + revision + (preview ? '' : ',"backedUp":true') + ',"workspace":';
   return new Response(new Blob([prefix, bytes, '}']), {
     headers: { 'Content-Type': 'application/json; charset=utf-8' }
   });
@@ -71,8 +63,7 @@ export class OrbitSpace extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS versions (revision INTEGER PRIMARY KEY, file TEXT UNIQUE, size INTEGER NOT NULL)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS parts (revision INTEGER, part INTEGER, data BLOB NOT NULL, PRIMARY KEY(revision, part))');
+    this.snapshots = new Snapshots(this.sql);
   }
 
   organization(op, args) {
@@ -91,35 +82,15 @@ export class OrbitSpace extends DurableObject {
   }
 
   list() {
-    return this.sql.exec('SELECT revision, file, size FROM versions ORDER BY revision DESC').toArray();
+    return this.snapshots.list();
   }
 
   read(row) {
-    const bytes = new Uint8Array(row.size);
-    let offset = 0;
-    for (const { data } of this.sql.exec('SELECT data FROM parts WHERE revision = ? ORDER BY part', row.revision)) {
-      bytes.set(new Uint8Array(data), offset);
-      offset += data.byteLength;
-    }
-    if (offset !== row.size) throw new Error('Incomplete snapshot');
-    return bytes;
+    return this.snapshots.read(row);
   }
 
   write(revision, bytes) {
-    this.sql.exec('INSERT INTO versions VALUES (?, ?, ?)', revision, stamp(revision), bytes.length);
-    for (let start = 0; start < bytes.length; start += partSize) {
-      this.sql.exec('INSERT INTO parts VALUES (?, ?, ?)', revision, start / partSize,
-        bytes.slice(start, start + partSize).buffer);
-    }
-    const days = new Set();
-    for (const [i, row] of this.list().entries()) {
-      const day = row.file.slice(6, 14);
-      const keepDay = !days.has(day) && days.size < 30;
-      days.add(day);
-      if (i < 30 || keepDay) continue;
-      this.sql.exec('DELETE FROM parts WHERE revision = ?', row.revision);
-      this.sql.exec('DELETE FROM versions WHERE revision = ?', row.revision);
-    }
+    this.snapshots.write(revision, bytes);
   }
 
   async fetch(request) {
@@ -141,10 +112,28 @@ export class OrbitSpace extends DurableObject {
     const partial=!library && (mask[1]!=='2'||mask[2]!=='2');
     const unpack=row=>row?JSON.parse(new TextDecoder().decode(this.read(row))):empty[kind];
     if (request.method === 'GET') {
+      const params = url.searchParams;
       if (url.pathname.endsWith('/backups')) {
+        if (params.has('file')) {
+          // The Worker restricts /backups to the administrator.
+          if (library || partial || [...params].length !== 1) return fail(400);
+          const row = this.snapshots.find(params.get('file'));
+          if (!row) return fail(404);
+          return state(row.revision, this.read(row), true);
+        }
         return Response.json(this.list().map(({ file, size }) => ({ file, size })));
       }
-      const latest = this.list()[0];
+      if (params.has('usage')) {
+        if (params.get('usage') !== '1' || [...params].length !== 1) return fail(400);
+        return Response.json(this.snapshots.usage());
+      }
+      const latest = this.snapshots.latest();
+      if (params.has('since')) {
+        const since = params.get('since');
+        if ([...params].length !== 1 || !/^\d+$/.test(since) || !Number.isSafeInteger(Number(since))) return fail(400);
+        const revision = latest?.revision ?? 0;
+        if (revision === Number(since)) return Response.json({ same: true, revision });
+      }
       if(partial) return Response.json({revision:latest?.revision||0,backedUp:true,workspace:projection(unpack(latest),mask)});
       return latest ? state(latest.revision, this.read(latest))
         : Response.json({ revision: 0, workspace: empty[kind], backedUp: true });
@@ -158,8 +147,7 @@ export class OrbitSpace extends DurableObject {
       bytes = await readDocument(request);
       if (!bytes) return fail(413);
     } else {
-      const file = url.searchParams.get('file');
-      const row = snapshotName.test(file) && this.list().find(item => item.file === file);
+      const row = this.snapshots.find(url.searchParams.get('file'));
       if (!row) return fail(404);
       bytes = this.read(row);
     }
@@ -179,7 +167,7 @@ export class OrbitSpace extends DurableObject {
     // Compare after the last await so concurrent requests cannot both succeed.
     const revision = Number(value);
     const saved = this.ctx.storage.transactionSync(() => {
-      const current=this.list()[0];
+      const current=this.snapshots.latest();
       if ((current?.revision ?? 0) !== revision) return 409;
       if(library && mask[11]!=='1' && releases(unpack(current))!==releases(doc)) return 403;
       if(partial) {
