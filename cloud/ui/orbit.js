@@ -44,6 +44,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
 const icons = {
+  ChevronDown: '<path d="m6 9 6 6 6-6"/>',
+  Box: '<path d="M21 8v8a2 2 0 0 1-1 1.73l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.73l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8ZM3.3 7 12 12l8.7-5M12 22V12"/>',
+  Bug: '<path d="m8 2 2 2m6-2-2 2M9 7V6a3 3 0 0 1 6 0v1M6 10 3 7m3 7H2m4 3-3 3m15-10 3-3m-3 7h4m-4 3 3 3m-9-7v8"/><rect x="6" y="7" width="12" height="14" rx="6"/>',
   BookOpen:
     '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
   ScanLine:
@@ -121,7 +124,12 @@ const EN = (() => {
   L = (zh, en) => (EN ? en : zh);
 if (EN) document.documentElement.lang = 'en';
 const cloud = true;
+function resetReportViews() {
+  reportUI.reset();
+  resetLibraryReports();
+}
 function leaveAccount() {
+  resetReportViews();
   tasks.book.reset();
   document.documentElement.hidden = true;
   location.replace('/');
@@ -129,6 +137,7 @@ function leaveAccount() {
 if (cloud) {
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) {
+      resetReportViews();
       tasks.book.reset();
       document.documentElement.hidden = true;
       location.reload();
@@ -218,7 +227,7 @@ const I = (name, size = 17) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || ''}</svg>`;
 // Match the server's feature slots. Demo data stays local and separate.
 function canUse(slot, level=1) {
-  if (slot===5) return mine() && admin();
+  if (slot===5 || slot===9) return mine() && admin();
   return !mine() || admin() || Number(teamState.rights?.m[slot]||0)>=level;
 }
 function extra(i) { return !mine() || admin() || teamState.rights?.extra?.[i]==='1' }
@@ -238,17 +247,11 @@ function actionAllowed(action) {
   if(op==='rule')return canUse(8,['new','settings','save','delete','cancel'].includes(id)?2:1);
   if(op==='task'){
     if(id.startsWith('rules'))return canUse(8,id==='rulesExport'?1:2)&&(id!=='rulesExport'||extra(0));
-    if(!canUse(7))return false;
-    if(['workfile','json','export','part'].includes(id))return extra(0);
-    if(['open','reopen','close','help','list','filter','refresh','codex','copy','draft'].includes(id))return true;
-    if(id==='project')return canUse(1,2);
-    if(['create','tool','relink','import'].includes(id)&&!canUse(1))return false;
-    if(id==='publish'&&(!extra(1)||!canUse(1,2)))return false;
-    return canUse(7,2)&&quick;
+    return ['export','part'].includes(id) && canUse(7) && extra(0);
   }
   if(op==='lib'){
     if(!canUse(4))return false;
-    if(['backups','restore','reports'].includes(id))return false;
+    if(['backups','restore','reports','summary','events','product','retryReports'].includes(id))return false;
     if(id==='download')return extra(0);
     if(['release','check','ship','accept','receipt'].includes(id)&&!extra(2))return false;
     if(['link','project','ship'].includes(id)&&!canUse(1))return false;
@@ -297,12 +300,12 @@ const status = [
   stateColor = ['var(--green)', 'var(--gold)', 'var(--blue)', 'var(--muted)'],
   labels = [
     L('工作台', 'Overview'),
-    L('我的项目', 'Projects'),
+    L('我的任务', 'My tasks'),
     L('需求池', 'Intake'),
     L('工作周报', 'Weekly report'),
-    L('代码工具库', 'Code library'),
+    L('工具库中心', 'Tool library'),
   ],
-  navicons = ['LayoutDashboard', 'Layers', 'Inbox', 'ChartNoAxesCombined', 'Boxes'];
+  navicons = ['LayoutDashboard', 'Layers', 'Inbox', 'ChartNoAxesCombined', 'Box'];
 const last = (p) => p.logs.at(-1),
   active = (p) => last(p).s < 2,
   orb = (p) => `<span class="orb" style="--c:${palette[p.c]}">${I(glyphs[p.c], 16)}</span>`;
@@ -529,17 +532,32 @@ function validate(x) {
 }
 const logo =
   '<svg width="31" height="31" viewBox="0 0 32 32" fill="none"><g transform="rotate(-35 16 16)"><ellipse cx="16" cy="16" rx="15" ry="8.6" stroke="currentColor" stroke-width="3.7"/><circle cx="16" cy="16" r="4.3" fill="currentColor"/></g><circle cx="26.5" cy="5.7" r="3.6" fill="currentColor" stroke="var(--rail)" stroke-width="1.5"/></svg>';
+let projectCenterOpen = true;
+const centerTitle = L('项目管理中心', 'Project center');
+function workspaceNavigation() {
+  const item = (i) => {
+    const count = i === 2 && requests().length
+      ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : '';
+    return B('page:' + i, labels[i] + count, navicons[i], 'nav ' + (tab === i ? 'on' : ''));
+  };
+  const children = [4, 9].filter(i => canUse(i));
+  const group = children.length ? `<button type="button" data-a="projectCenter" class="nav centerToggle"
+    aria-expanded="${projectCenterOpen}" aria-controls="centerNav">${I('Boxes',16)}${centerTitle}
+    <span class="grow"></span>${I(projectCenterOpen ? 'ChevronDown' : 'ChevronRight',14)}</button>
+    <div id="centerNav" ${projectCenterOpen ? '' : 'hidden'}>${children.map(item).join('')}</div>` : '';
+  return [0,1,...(mine() ? [8,6] : [])].map(item).join('') + group + [2,3].map(item).join('');
+}
 function frame() {
   $('side').innerHTML =
     `<div class="brand row">${logo}Orbit</div><div>${B('spaces', '<span class="square">' + I('Boxes', 15) + '</span><span class="grow" style="text-align:left">' + (mine() ? L('我的空间', 'My workspace') : L('演示空间', 'Demo workspace')) + '</span>' + I('ChevronsUpDown', 15), '', 'space')}
  ${B('search', L('搜索<span class="grow"></span><kbd>Ctrl K</kbd>', 'Search<span class="grow"></span><kbd>Ctrl K</kbd>'), 'Search', 'find')}
-  ${[0, 1, ...(mine() ? [7, 8, 6] : []), 4, 2, 3].map((i) => B('page:' + i, labels[i] + (i === 2 && requests().length ? '<span class="grow"></span><span class="miniCount">' + requests().length + '</span>' : ''), navicons[i], 'nav ' + (tab === i ? 'on' : ''))).join('')}
+  ${workspaceNavigation()}
   ${mine() && admin() ? B('admin', labels[5]+(teamState.reviewCount?' <span class="miniCount">'+teamState.reviewCount+'</span>':''), 'Shield', 'nav ' + (tab === 5 ? 'on' : '')) : ''}
  ${tab === 4 ? libUI.sidebar() : ''}
 ${
   tab === 6
     ? center.bar()
-    : !canUse(1) ? '' : ` <div class="cap apart">${L('进行中的项目', 'Active projects')} ${mine() && scope === 2 && !admin() ? '' : ico('new', 'Plus', L('新建项目', 'New project'))}</div>
+    : !canUse(1) ? '' : ` <div class="cap apart">${L('进行中的任务', 'Active tasks')} ${mine() && scope === 2 && !admin() ? '' : ico('new', 'Plus', L('新建任务', 'New task'))}</div>
  ${
    ongoing()
      .slice(0, 9)
@@ -549,7 +567,7 @@ ${
      )
      .join('') ||
    L(
-     '<div class="small" style="padding:0 12px">还没有进行中的项目</div>',
+     '<div class="small" style="padding:0 12px">还没有进行中的任务</div>',
      '<div class="small" style="padding:0 12px">No active projects</div>',
    )
  }`
@@ -557,7 +575,7 @@ ${
  <div class="leftbottom">${B('review', L('会议视图', 'Present'), 'Presentation', 'nav')}${B('data', mine()&&!admin()?L('导出数据','Export data'):L('数据与备份', 'Data & backups'), 'Database', 'nav')}<div class="saved row ${!readable || storageError ? 'urgent' : ''}">${I('HardDrive', 15)}${!readable || storageError ? L('存储不可用', 'Storage unavailable') : mine() ? (tab === 6 ? center.status() : tab === 4 ? libUI.storage() : backedUp ? (cloud ? L('云端已同步', 'Cloud save') : L('本机数据库', 'Local database')) + ' · v' + revision : L('需检查备份', 'Check backups')) : L('演示 · 浏览器', 'Demo · Browser')}</div></div>`;
   const dark = document.documentElement.classList.contains('dark');
   $('top').innerHTML =
-    `<div class="row">${ico('menu', 'PanelLeft', L('展开或收起导航', 'Toggle sidebar'))}<span class="vline"></span><span class="faint hideM">${L('项目空间', 'Workspace')}</span><span class="hideM faint">${I('ChevronRight', 14)}</span><b>${labels[tab]}</b></div>
+    `<div class="row">${ico('menu', 'PanelLeft', L('展开或收起导航', 'Toggle sidebar'))}<span class="vline"></span><span class="faint hideM">${[4,9].includes(tab) ? centerTitle : L('项目空间', 'Workspace')}</span><span class="hideM faint">${I('ChevronRight', 14)}</span><b>${labels[tab]}</b></div>
  <div class="righttools">${langButton()}${mine() ? B('spaces', L('云端空间', 'Cloud workspace'), 'LockKeyhole', 'quiet hideM') : B('mine', L('启用我的空间', 'Use my workspace'), 'ArrowUpRight', 'mode')}
  <span class="vline"></span>${ico('theme', dark ? 'Sun' : 'Moon', dark ? L('浅色模式', 'Light mode') : L('深色模式', 'Dark mode'))}${B('account', '<span class="avatar">' + E(current().name[0].toUpperCase()) + '</span><span class="hideM">' + E(current().name) + '</span>', '', 'orbitAccount', L('我的账号', 'My account'))}</div>`;
 }
@@ -568,7 +586,7 @@ const actions = () =>
   (writable().length ? B('log', L('记进展', 'Add update'), 'SquarePen', 'btn') : '') +
   (scope === 2 && !admin() && mine()
     ? ''
-    : B('new', L('新建项目', 'New project'), 'Plus', 'btn primary'));
+    : B('new', L('新建任务', 'New task'), 'Plus', 'btn primary'));
 const seg = (names, sel, prefix, ii = []) =>
   `<div class="seg">${names.map((name, j) => B(prefix + ':' + j, name, ii[j], j === sel ? 'picked' : '')).join('')}</div>`;
 function spark(a, num) {
@@ -666,8 +684,8 @@ function timeline(list) {
  ${
    !list.length
      ? empty(
-         L('添加一个项目，安排第一个交付节点。', 'Start by scheduling your first project milestone.'),
-         B('new', L('新建项目', 'New project'), 'Plus', 'btn primary'),
+         L('添加一个任务，安排第一个交付节点。', 'Start by scheduling your first task milestone.'),
+         B('new', L('新建任务', 'New task'), 'Plus', 'btn primary'),
        )
      : view
        ? table(list)
@@ -709,8 +727,8 @@ function todoHTML(list) {
 const sorted = () => ongoing().sort((a, b) => (last(a).due || 'z').localeCompare(last(b).due || 'z'));
 function home() {
   if (mine() && (!canUse(1) || (!scoped().length && !canUse(1,2)))) {
-    const links=[1,7,8,6,4,2,3].filter(i=>canUse(i));
-    return head(labels[0],'') + (canUse(7)?tasks.home():'')+
+    const links=[1,8,6,4,9,2,3].filter(i=>canUse(i));
+    return head(labels[0],'') +
       (links.length ? '<section class="panel"><div class="panelhead"><h2>'+L('我的功能','My tools')+'</h2></div><div class="entries">'+
       links.map(i=>B('page:'+i,labels[i],navicons[i],'entry')).join('')+'</div></section>':
       empty(L('暂无可用内容，请联系管理员分配权限。','Ask your administrator for access.')));
@@ -718,13 +736,13 @@ function home() {
   if (mine() && scope === 2 && !scoped().length)
     return (
       head(L('项目概览', 'Project portfolio'), actions()) +
-      empty('暂无团队项目', admin() ? '' : '请联系管理员为你分配项目')
+      empty('暂无团队任务', admin() ? '' : '请联系管理员为你分配任务')
     );
   if (mine() && !scoped().length)
     return (
       head(
         L('项目概览', 'Project portfolio'),
-        B('new', L('新建项目', 'New project'), 'Plus', 'btn primary'),
+        B('new', L('新建任务', 'New task'), 'Plus', 'btn primary'),
       ) +
       metrics() +
       firstUse()
@@ -737,7 +755,6 @@ function home() {
       B('review', L('会议视图', 'Present'), 'Presentation', 'quiet hideM') + actions(),
     ) +
     metrics() +
-    (mine() && canUse(7) && scope !== 2 ? tasks.home() : '') +
     timeline(ongoing()) +
     '<div class="bottom">' +
     section(L('最近进展', 'Recent updates'), 'feed', feedHTML(news().slice(0, 4))) +
@@ -748,7 +765,7 @@ function home() {
 
 function table(ps) {
   return (
-    `<div class="labels tableitem"><span>${L('项目名称', 'Project')}</span><span>${L('负责人', 'Owner')}</span><span>${L('状态', 'Status')}</span><span>${L('下一步', 'Next action')}</span><span>${L('节点日期', 'Due date')}</span></div>` +
+    `<div class="labels tableitem"><span>${L('任务名称', 'Task')}</span><span>${L('负责人', 'Owner')}</span><span>${L('状态', 'Status')}</span><span>${L('下一步', 'Next action')}</span><span>${L('节点日期', 'Due date')}</span></div>` +
     ps
       .map((p) => {
         let l = last(p);
@@ -778,13 +795,13 @@ function projects() {
     })
     .join('');
   return (
-    head(L('我的项目', 'Projects'), actions()) +
+    head(L('我的任务', 'My tasks'), actions()) +
     `<div class="filter apart">${seg([L('列表', 'List'), L('看板', 'Board')], projectMode, 'pm', ['List', 'Columns3'])}
- <select id="pf" aria-label="筛选项目">${[['all', L('全部项目', 'All projects')], ['live', L('所有进行项目', 'Active projects')], ['due', L('7 天内到期', 'Due in 7 days')], ...status.map((s, i) => [String(i), s])].map(([k, v]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` +
+ <select id="pf" aria-label="筛选任务">${[['all', L('全部任务', 'All tasks')], ['live', L('进行中的任务', 'Active tasks')], ['due', L('7 天内到期', 'Due in 7 days')], ...status.map((s, i) => [String(i), s])].map(([k, v]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` +
     (!filtered.length
       ? empty(
-          L('暂无匹配项目', 'No matching projects'),
-          scope === 2 && !admin() && mine() ? '' : B('new', L('新建项目', 'New project'), 'Plus'),
+          L('暂无匹配任务', 'No matching tasks'),
+          scope === 2 && !admin() && mine() ? '' : B('new', L('新建任务', 'New task'), 'Plus'),
         )
       : projectMode
         ? '<div class="board">' + board + '</div>'
@@ -797,8 +814,8 @@ function requestPage() {
     .sort((a, b) => a.priority - b.priority || b.d.localeCompare(a.d));
   return (
     head(L('需求池', 'Intake'), B('ask', L('记录需求', 'New request'), 'Plus', 'btn primary')) +
-    `<div class="filter row">${seg([L('待评估 ', 'To review ') + requests().length, L('已立项', 'Converted'), L('暂缓', 'Deferred')], pool, 'pool')}</div>
- <div class="panel listwrap">${!rs.length ? empty(L('本组暂无需求', 'No requests in this view'), B('ask', L('记录需求', 'New request'), 'Plus')) : `<div class="tableitem reqs labels"><span>${L('需求', 'Request')}</span><span>${L('优先级', 'Priority')}</span><span>${L('提出方', 'Requested by')}</span><span>${L('提出日期', 'Submitted')}</span><span>${L('操作', 'Action')}</span></div>` + rs.map((r) => `<div class="tableitem reqs"><button data-a="ask:${r.id}" class="clip strong" style="justify-content:start">${I('Inbox', 16)}<span class="clip">${E(r.name)}</span></button>${tag([L('高', 'High'), L('中', 'Medium'), L('低', 'Low')][r.priority], ['var(--red)', 'var(--gold)', 'var(--sub)'][r.priority])}<span class="clip">${E(r.source || L('未填写', 'Not set'))}</span><span>${short(r.d)}</span>${pool === 1 ? B('detail:' + r.project, L('查看项目', 'View project'), '', 'tbtn') : B('convert:' + r.id, L('转为项目 ', 'Convert ') + I('ArrowRight', 14), '', 'tbtn')}</div>`).join('')}</div>`
+    `<div class="filter row">${seg([L('待评估 ', 'To review ') + requests().length, L('已转为任务', 'Converted'), L('暂缓', 'Deferred')], pool, 'pool')}</div>
+ <div class="panel listwrap">${!rs.length ? empty(L('本组暂无需求', 'No requests in this view'), B('ask', L('记录需求', 'New request'), 'Plus')) : `<div class="tableitem reqs labels"><span>${L('需求', 'Request')}</span><span>${L('优先级', 'Priority')}</span><span>${L('提出方', 'Requested by')}</span><span>${L('提出日期', 'Submitted')}</span><span>${L('操作', 'Action')}</span></div>` + rs.map((r) => `<div class="tableitem reqs"><button data-a="ask:${r.id}" class="clip strong" style="justify-content:start">${I('Inbox', 16)}<span class="clip">${E(r.name)}</span></button>${tag([L('高', 'High'), L('中', 'Medium'), L('低', 'Low')][r.priority], ['var(--red)', 'var(--gold)', 'var(--sub)'][r.priority])}<span class="clip">${E(r.source || L('未填写', 'Not set'))}</span><span>${short(r.d)}</span>${pool === 1 ? B('detail:' + r.project, L('查看任务', 'View task'), '', 'tbtn') : B('convert:' + r.id, L('转为任务 ', 'Convert ') + I('ArrowRight', 14), '', 'tbtn')}</div>`).join('')}</div>`
   );
 }
 function reportRows() {
@@ -840,7 +857,7 @@ function reportRows() {
   }
   if (canUse(4) && (!mine() || scope !== 2)) libUI.appendReport(parts[0], week, stop);
   return [
-    L('项目周报', 'Weekly project report') + (mine() ? '' : L(' · 演示数据', ' · Sample data')),
+    L('任务周报', 'Weekly task report') + (mine() ? '' : L(' · 演示数据', ' · Sample data')),
     week + L(' 至 ', ' to ') + end + (stop < end ? L('　截至 ', '　As of  ') + stop : ''),
     ...parts.map((items, i) => [
       [
@@ -867,9 +884,10 @@ function weekly() {
 }
 function render() {
   if (loading) return;
-  if (!mine() && [6,7,8].includes(tab)) tab = 0;
+  if (tab === 7) tab = 1; // Restore old bookmarks without changing feature grants.
+  if (!mine() && [6,8,9].includes(tab)) tab = 0;
   if (mine() && actor && !canUse(tab)) {
-    tab=[0,1,7,8,6,4,2,3].find(i=>canUse(i))??0;
+    tab=[0,1,8,6,4,2,3].find(i=>canUse(i))??0;
     if(location.hash) history.replaceState(null,'',location.pathname);
   }
   if (!canUse(1)) reviewing=false;
@@ -895,15 +913,24 @@ function render() {
           ),
           B('data', L('数据与备份', 'Data & backups'), 'Database'),
         )
-      : [home, projects, requestPage, weekly, libUI.view, () => '', center.view, tasks.view, tasks.book.view][tab]();
+      : [home, projects, requestPage, weekly, libUI.view, () => '', center.view, () => '', tasks.book.view, reportUI.render][tab]();
   if (tab === 8 && mine() && !reviewing) tasks.book.mounted();
+  if (!reviewing && tab === 9 && canUse(9)) reportUI.mount();
+  if (!reviewing && tab === 4 && canUse(9)) mountLibraryReports();
   document.title = labels[tab] + ' · Orbit';
   refreshExtras();
 }
+function openReportCenter(product = '', mode = 'groups') {
+  if (!canUse(9) || reviewing || loading || pendingSave) return;
+  reportUI.select(product, mode);
+  go(9);
+}
 function go(n) {
+  if (n === 7) n = 1;
   if (mine() && !canUse(n)) return;
-  if ([6,7,8].includes(n) && !mine()) n = 0;
-  const routes = {4:'#library',6:'#reader',7:'#tasks',8:'#rules'};
+  if ([6,8,9].includes(n) && !mine()) n = 0;
+  if ([4,9].includes(n)) projectCenterOpen = true;
+  const routes = {1:'#tasks',4:'#library',6:'#reader',8:'#rules',9:'#reports'};
   if (routes[n] || Object.values(routes).includes(location.hash))
     history.replaceState(
       null,
@@ -957,7 +984,7 @@ function finish(msg) {
   );
 }
 function projectForm(p, req, copy) {
-  if (p && roleOf(p) < 3) return tell('没有编辑项目的权限');
+  if (p && roleOf(p) < 3) return tell('没有编辑任务的权限');
   if (copy && (!admin() || copy.team)) return;
   const src = p || copy,
     teamFixed = !!(copy || p?.team);
@@ -966,27 +993,27 @@ function projectForm(p, req, copy) {
     copy
       ? '建立团队副本'
       : p
-        ? L('编辑项目', 'Edit project')
+        ? L('编辑任务', 'Edit task')
         : req
-          ? L('从需求立项', 'Convert to project')
-          : L('新建项目', 'New project'),
+          ? L('从需求创建任务', 'Convert to task')
+          : L('新建任务', 'New task'),
     `<div class="fields">
  ${teamType(p, copy, req)}
- ${input('name', L('项目名称', 'Project'), src?.name || req?.name, L('required autofocus maxlength="90" placeholder="例如，售后知识库"', 'required autofocus maxlength="90" placeholder="e.g. Support knowledge base"'))}
+ ${input('name', L('任务名称', 'Task'), src?.name || req?.name, L('required autofocus maxlength="90" placeholder="例如，售后知识库"', 'required autofocus maxlength="90" placeholder="e.g. Support knowledge base"'))}
  ${input('owner', L('负责人', 'Owner'), src?.owner, L('maxlength="65" placeholder="填写姓名或部门"', 'maxlength="65" placeholder="Name or team"'))}
  ${input('node', L('当前交付节点', 'Current milestone'), r.node, L('maxlength="80" placeholder="例如，首轮业务验收"', 'maxlength="80" placeholder="e.g. First acceptance review"'))}
  <div class="two">${input('start', L('计划开始', 'Start date'), r.start, 'type="date" required') + input('due', L('节点日期', 'Due date'), r.due, 'type="date"')}</div>
  ${input('next', L('下一步', 'Next action'), r.next, L('placeholder="谁将完成什么"', 'placeholder="Who will do what?"'))}
  ${area('goal', L('需求与验收标准', 'Scope and acceptance criteria'), src?.goal || [req?.source, req?.notes].filter(Boolean).join(' · '), L('placeholder="目标、范围、通过标准"', 'placeholder="What is the goal and how will you verify it?"'))}
- <details ${p ? 'open' : ''}><summary id="metaTitle">${teamFixed ? '项目标识' : L('代码、文件与项目标识', 'Repositories, files and project icon')}</summary><div class="fields">
- ${teamFixed ? '' : area('links', L('本地路径、内网链接或仓库地址，每行一项', 'Local paths, intranet or repository links, one per line'), p?.links)}${select('c', L('项目标识', 'Icon'), [L('紫 · 知识库', 'Violet · Knowledge'), L('蓝 · 识别', 'Blue · Vision'), L('橙 · 文档', 'Orange · Documents'), L('绿 · 数据', 'Green · Data'), L('紫红 · 服务', 'Purple · Service'), L('粉 · 应用', 'Pink · App'), L('灰 · 开发', 'Slate · Code')], src ? src.c : db.projects.length % 7)}</div></details></div>`,
+ <details ${p ? 'open' : ''}><summary id="metaTitle">${teamFixed ? '任务标识' : L('代码、文件与任务标识', 'Repositories, files and task icon')}</summary><div class="fields">
+ ${teamFixed ? '' : area('links', L('本地路径、内网链接或仓库地址，每行一项', 'Local paths, intranet or repository links, one per line'), p?.links)}${select('c', L('任务标识', 'Icon'), [L('紫 · 知识库', 'Violet · Knowledge'), L('蓝 · 识别', 'Blue · Vision'), L('橙 · 文档', 'Orange · Documents'), L('绿 · 数据', 'Green · Data'), L('紫红 · 服务', 'Purple · Service'), L('粉 · 应用', 'Pink · App'), L('灰 · 开发', 'Slate · Code')], src ? src.c : db.projects.length % 7)}</div></details></div>`,
     submitBtn(
-      p ? L('保存修改', 'Save changes') : copy ? '建立团队副本' : L('创建项目', 'Create project'),
+      p ? L('保存修改', 'Save changes') : copy ? '建立团队副本' : L('创建任务', 'Create task'),
       p ? 'detail:' + p.id : 'close',
     ),
     false,
     async (f) => {
-      if (!f.name) throw Error(L('请填写项目名称。', 'Enter a project name.'));
+      if (!f.name) throw Error(L('请填写任务名称。', 'Enter a task name.'));
       if (f.due && f.start > f.due)
         throw Error(L('节点日期不能早于计划开始。', 'Due date must be on or after the start date.'));
       const team = p ? !!p.team : !!(!req && mine() && admin() && (copy || f.kind === 'team'));
@@ -1028,7 +1055,7 @@ function projectForm(p, req, copy) {
       }
       filter = 'all';
       offset = 0;
-      finish(p ? L('项目已更新', 'Project updated') : L('已创建项目', 'Project created'));
+      finish(p ? L('任务已更新', 'Task updated') : L('已创建任务', 'Task created'));
       detail(id);
     },
   );
@@ -1044,8 +1071,8 @@ function askForm(r) {
     `<div class="fields">
  ${input('name', L('一句话描述需求', 'Request title'), r?.name, L('autofocus required maxlength="90" placeholder="想解决什么问题？"', 'autofocus required maxlength="90" placeholder="What needs to change?"'))}
  <div class="two">${input('source', L('提出方', 'Requested by'), r?.source, L('placeholder="可选"', 'placeholder="Optional"')) + select('priority', L('优先级', 'Priority'), [L('高', 'High'), L('中', 'Medium'), L('低', 'Low')], r?.priority ?? 1)}</div>
- ${area('notes', L('背景与预期价值', 'Context and expected impact'), r?.notes, L('placeholder="可选，准备立项时再补齐"', 'placeholder="Optional. Add more context later."'))}
- ${r?.state === 1 ? B('detail:' + r.project, L('查看已关联项目', 'View linked project'), 'ArrowRight') : select('state', L('处理方式', 'Request status'), [L('待评估', 'To review'), L('暂缓', 'Deferred')], r?.state === 2 ? 1 : 0)}</div>`,
+ ${area('notes', L('背景与预期价值', 'Context and expected impact'), r?.notes, L('placeholder="可选，准备转为任务时再补齐"', 'placeholder="Optional. Add more context later."'))}
+ ${r?.state === 1 ? B('detail:' + r.project, L('查看已关联任务', 'View linked task'), 'ArrowRight') : select('state', L('处理方式', 'Request status'), [L('待评估', 'To review'), L('暂缓', 'Deferred')], r?.state === 2 ? 1 : 0)}</div>`,
     submitBtn(L('保存需求', 'Save request')),
     false,
     async (f) => {
@@ -1080,7 +1107,7 @@ function detail(id) {
   const fact = (n, v) =>
     `<div class="fact"><span>${n}</span><span class="pre">${E(v || L('未填写', 'Not set'))}</span></div>`;
   modal(
-    L('项目详情', 'Project details'),
+    L('任务详情', 'Task details'),
     `<div class="row">${orb(p)}<h2 class="title grow">${E(p.name)}</h2>${badge(p)}</div>
  ${mine() ? '<div class="typeLine">' + caption(p) + grey(p.team ? (admin() ? '唯一管理员' : roles[roleOf(p)] + ' · ' + E(p.access.via)) : '仅当前账号可见') + '</div>' : ''}
  <p class="note pre" style="margin:15px 0">${E(p.goal || L('尚未填写需求与验收标准', 'No scope or acceptance criteria yet.'))}</p>
@@ -1100,16 +1127,16 @@ function detail(id) {
      .join('') ||
    grey(L('可关联仓库、文件路径或内网地址', 'Add a repository, file path or intranet URL.'))
  }
- ${mine() && canUse(7) ? tasks.forProject(id) : ''}
+ ${mine() && canUse(8,2) ? tasks.rulesButton(id) : ''}
  ${canUse(4)?libUI.forProject(id):''}`
  }
- <hr><div class="section apart"><h3>${L('项目时间线', 'Project history')}</h3>${grey(p.logs.length + L(' 条记录', ' entries'))}</div>
+ <hr><div class="section apart"><h3>${L('任务时间线', 'Task history')}</h3>${grey(p.logs.length + L(' 条记录', ' entries'))}</div>
  ${p.logs
    .map(
      (
        v,
        i,
-     ) => `<div class="history"><div class="row"><b>${v.d}</b>${grey(status[v.s])}${p.team ? grey(who(v.author) + (v.restoredFrom ? ' · 恢复自 v' + v.restoredFrom : '')) : ''}${v.t && (!p.team || roleOf(p) >= 3 || (roleOf(p) >= 2 && v.author === actor)) ? B('correct:' + id + ':' + i, L('更正', 'Edit'), '', 'tbtn') : ''}</div><p class="pre">${E(v.t || (i === 0 ? L('项目建立', 'Project created') : L('调整节点计划', 'Schedule updated')))}</p>
+     ) => `<div class="history"><div class="row"><b>${v.d}</b>${grey(status[v.s])}${p.team ? grey(who(v.author) + (v.restoredFrom ? ' · 恢复自 v' + v.restoredFrom : '')) : ''}${v.t && (!p.team || roleOf(p) >= 3 || (roleOf(p) >= 2 && v.author === actor)) ? B('correct:' + id + ':' + i, L('更正', 'Edit'), '', 'tbtn') : ''}</div><p class="pre">${E(v.t || (i === 0 ? L('任务建立', 'Task created') : L('调整节点计划', 'Schedule updated')))}</p>
  ${v.node ? L('<p class="small">节点 · ', '<p class="small">Milestone · ') + E(v.node) + '　' + E(v.due) + '</p>' : ''}
  ${v.next ? L('<p class="note pre">下一步 · ', '<p class="note pre">Next action · ') + E(v.next) + '</p>' : ''}
  ${v.proof ? L('<p class="note pre">依据 · ', '<p class="note pre">Evidence · ') + E(v.proof) + '</p>' : ''}${replies(p, v, i)}</div>`,
@@ -1121,7 +1148,7 @@ function detail(id) {
       : !p.team && mine() && admin()
         ? B('fork:' + id, L('建团队副本', 'Team copy'), 'People')
         : '') +
-      (roleOf(p) >= 3 ? B('edit:' + id, L('编辑项目', 'Edit project'), 'Pencil') : '') +
+      (roleOf(p) >= 3 ? B('edit:' + id, L('编辑任务', 'Edit task'), 'Pencil') : '') +
       (roleOf(p) >= 2
         ? B('log:' + id, L('记进展', 'Add update'), 'SquarePen', 'btn primary')
         : B('close', L('返回', 'Back'))),
@@ -1130,9 +1157,9 @@ function detail(id) {
 }
 function record(p, state) {
   if (!p) {
-    if (!writable().length) return tell('当前没有可记录进展的项目');
+    if (!writable().length) return tell('当前没有可记录进展的任务');
     return modal(
-      L('选择要更新的项目', 'Choose a project'),
+      L('选择要更新的任务', 'Choose a task'),
       writable()
         .map((x) =>
           B(
@@ -1157,7 +1184,7 @@ function record(p, state) {
  <div id="plan" class="fields">
  ${input('next', s === 1 ? L('下一步 / 等谁反馈', 'Next action / Waiting for') : L('下一步 / 待协调事项', 'Next action / Input needed'), l.next, L('placeholder="请填写待协调事项或下一步"', 'placeholder="Specify a next action or dependency"'))}
  <details><summary>${L('调整交付节点与日期', 'Adjust milestone and dates')}</summary><div class="fields">${input('node', L('节点', 'Milestone'), l.node)}<div class="two">${input('start', L('开始', 'Start'), l.start, 'type="date"') + input('due', L('截止', 'Due'), l.due, 'type="date"')}</div></div></details></div>
- ${p.team ? '<div class="small">本次进展对项目成员可见，署名为 ' + E(current().name) + '。请勿填写个人文件路径。</div>' : input('proof', L('成果依据（默认不加入周报）', 'Evidence (excluded by default)'), '', L('placeholder="测试记录、文件路径、Git 提交号…"', 'placeholder="Test result, local path or Git commit…"'))}</div>`,
+ ${p.team ? '<div class="small">本次进展对任务成员可见，署名为 ' + E(current().name) + '。请勿填写个人文件路径。</div>' : input('proof', L('成果依据（默认不加入周报）', 'Evidence (excluded by default)'), '', L('placeholder="测试记录、文件路径、Git 提交号…"', 'placeholder="Test result, local path or Git commit…"'))}</div>`,
     submitBtn(L('保存进展', 'Save update')),
     false,
     async (f) => {
@@ -1188,11 +1215,12 @@ function record(p, state) {
 }
 
 function search() {
+  if (tab === 9 && $('riSearch')) { $('riSearch').focus(); $('riSearch').select(); return; }
   if (tab === 8 && $('rbFilter')) { $('rbFilter').focus(); $('rbFilter').select(); return; }
   if (tab === 6) return center.search();
   modal(
     L('搜索', 'Search'),
-    `<input id="query" placeholder="${mine() && scope === 2 ? '搜索团队项目和进展…' : mine() ? L('搜索项目、守则、工具、需求、进展…', 'Search projects, rules, tools, requests and updates…') : L('搜索项目、工具、需求、进展、文件路径…', 'Search projects, tools, requests, updates and files…')}" autofocus><div id="hits" style="margin-top:14px"></div>`,
+    `<input id="query" placeholder="${mine() && scope === 2 ? '搜索团队任务和进展…' : mine() ? L('搜索任务、守则、工具、需求、进展…', 'Search tasks, rules, tools, requests and updates…') : L('搜索任务、工具、需求、进展、文件路径…', 'Search tasks, tools, requests, updates and files…')}" autofocus><div id="hits" style="margin-top:14px"></div>`,
   );
   const show = () => {
     const q = $('query').value.trim().toLowerCase();
@@ -1413,7 +1441,7 @@ async function handle(value) {
     case 'spaces':
       return modal(
         L('切换空间', 'Switch workspace'),
-        `<div class="stack">${B('mine', I('LockKeyhole') + L('<b class="grow">我的空间</b>', '<b class="grow">My workspace</b>') + (mine() ? I('Check') : ''), '', 'pick current')}${B('demo', I('Boxes') + L('<b class="grow">演示空间</b>', '<b class="grow">Demo workspace</b>') + (!mine() ? I('Check') : ''), '', 'pick')}<p class="note">${cloud ? L('我的空间包含独立个人数据和已获授权的团队项目。切换设备后刷新即可读取最新记录。演示数据只在此浏览器保存。', 'Refresh to see changes made on another device. Demo data stays in this browser.') : L('我的空间写入本机数据库。演示空间只在此浏览器保存，不会写入数据库。', 'My workspace uses the local database. Demo data stays in this browser only.')}</p>${cloud ? B('logout', L('退出登录', 'Sign out'), 'LockKeyhole') : ''}</div>`,
+        `<div class="stack">${B('mine', I('LockKeyhole') + L('<b class="grow">我的空间</b>', '<b class="grow">My workspace</b>') + (mine() ? I('Check') : ''), '', 'pick current')}${B('demo', I('Boxes') + L('<b class="grow">演示空间</b>', '<b class="grow">Demo workspace</b>') + (!mine() ? I('Check') : ''), '', 'pick')}<p class="note">${cloud ? L('我的空间包含独立个人数据和已获授权的团队任务。切换设备后刷新即可读取最新记录。演示数据只在此浏览器保存。', 'Refresh to see changes made on another device. Demo data stays in this browser.') : L('我的空间写入本机数据库。演示空间只在此浏览器保存，不会写入数据库。', 'My workspace uses the local database. Demo data stays in this browser only.')}</p>${cloud ? B('logout', L('退出登录', 'Sign out'), 'LockKeyhole') : ''}</div>`,
       );
     case 'mine':
     case 'demo':
@@ -1432,8 +1460,13 @@ async function handle(value) {
       return correct(id, +j);
     case 'reload':
       return location.reload();
+    case 'projectCenter':
+      projectCenterOpen = !projectCenterOpen;
+      frame();
+      $('side').querySelector('.centerToggle')?.focus({preventScroll:true});
+      return;
     case 'page':
-      if (+id === 7 && mine()) return tasks.act('list', 'all');
+      if (+id === 9) return openReportCenter();
       return +id === 4 ? libUI.home() : go(+id);
     case 'lib':
       return libUI.act(value.slice(4));
@@ -1512,7 +1545,7 @@ document.addEventListener('click', async (ev) => {
   if (pendingSave || loading) return;
   const b = ev.target.closest('[data-a]');
   if (!b) return;
-  if (b.dataset.a !== 'menu') document.body.classList.remove('opened');
+  if (!['menu','projectCenter'].includes(b.dataset.a)) document.body.classList.remove('opened');
   try {
     await handle(b.dataset.a);
   } catch (ex) {
@@ -1749,6 +1782,7 @@ function accept(state) {
   combine();
 }
 async function loadSpace() {
+  resetReportViews();
   const serial = ++viewSerial;
   loading = true;
   storageError = false;
@@ -1808,8 +1842,8 @@ async function mutate(fn) {
 function settings() {
   if(mine()&&!admin()){
     modal(L('导出数据','Export data'),'<div class="stack">'+
-      (canUse(1)||canUse(2)?B('download',L('导出可见项目和需求','Export visible workspace'),'Download'):'')+
-      (canUse(7)?B('task:export',L('导出任务','Export tasks'),'Download'):'')+
+      (canUse(1)||canUse(2)?B('download',L('导出可见任务和需求','Export visible workspace'),'Download'):'')+
+      (canUse(7)?B('task:export',L('导出历史任务卡','Export legacy cards'),'Download'):'')+
       (canUse(8)?B('task:rulesExport',L('导出守则','Export rules'),'Download'):'')+
       (canUse(4)?B('lib:download',L('导出工具库','Export tools'),'Download'):'')+'</div>');
     return;
@@ -1818,11 +1852,11 @@ function settings() {
     L('数据与备份', 'Data & backups'),
     `<div class="stack">
  <div class="tip"><b>${mine() ? (cloud ? L('个人空间 · 云端数据库', 'Personal · Cloud database') : L('个人空间 · 本机数据库', 'Personal · Local database')) : L('演示空间 · 本浏览器', 'Demo · Browser only')}</b>
- <p class="note">${mine() ? personalData().ws.projects.length : db.projects.length} ${L('个项目', 'projects')} · ${db.requests.length} ${L('个需求', 'requests')} · ${(mine() ? personalData().ws : db).projects.flatMap((p) => p.logs).filter((l) => l.t).length} ${L('条进展', 'updates')}${mine() ? ' · v' + revision : ''}</p></div>
- <p class="note">项目、工具库与任务卡分别导出。团队项目和权限保持独立。项目与工具库分别保留最近 30 次保存和最近 30 个活跃日的末次快照。恢复项目快照不会改动任务卡。</p>
+ <p class="note">${mine() ? personalData().ws.projects.length : db.projects.length} ${L('个任务', 'tasks')} · ${db.requests.length} ${L('个需求', 'requests')} · ${(mine() ? personalData().ws : db).projects.flatMap((p) => p.logs).filter((l) => l.t).length} ${L('条进展', 'updates')}${mine() ? ' · v' + revision : ''}</p></div>
+ <p class="note">任务与工具库分别导出。团队任务和权限保持独立。任务与工具库分别保留最近 30 次保存和最近 30 个活跃日的末次快照。</p>
  ${mine() ? tasks.backupPanel() : ''}
- ${B('download', L('导出项目与需求 JSON', 'Export projects and requests'), 'Download', 'btn primary')}
- ${mine() ? B('snapshots', L('项目与需求自动备份', 'Project snapshots'), 'Database') : ''}
+ ${B('download', L('导出任务与需求 JSON', 'Export tasks and requests'), 'Download', 'btn primary')}
+ ${mine() ? B('snapshots', L('任务与需求自动备份', 'Task snapshots'), 'Database') : ''}
  <hr><h3>${L('迁移或合并到我的空间', 'Import into My workspace')}</h3>
  <p class="note">${L('在旧看板的「我的空间 → 数据与备份」导出 JSON，然后在此选择。相同编号保留当前记录。旧版 v1 每次会创建新编号，请只导入一次。', 'Export JSON from your old personal workspace and select it here. Existing IDs are preserved. Import a v1 file only once.')}</p>
  <input id="upload" type="file" accept=".json,application/json" aria-label="JSON"><div id="importInfo"></div>${libUI.backupPanel()}</div>`,
@@ -1839,7 +1873,7 @@ function settings() {
       const obj = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
       backup = obj.format === 'local-board-1' ? legacy(obj) : validate(obj);
       $('importInfo').innerHTML =
-        `<div class="apart">${grey(backup.projects.length + L(' 个项目 · ', ' projects · ') + backup.requests.length + L(' 个需求', ' requests'))}${B('restore', L('确认合并', 'Merge'), 'Upload', 'btn primary')}</div>`;
+        `<div class="apart">${grey(backup.projects.length + L(' 个任务 · ', ' tasks · ') + backup.requests.length + L(' 个需求', ' requests'))}${B('restore', L('确认合并', 'Merge'), 'Upload', 'btn primary')}</div>`;
     } catch {
       $('error').textContent = L(
         '请选择有效的 Orbit JSON，大小不超过 16 MB。',
@@ -1927,7 +1961,7 @@ async function start() {
   try {
     const route = sessionStorage.getItem('orbit.afterLogin');
     sessionStorage.removeItem('orbit.afterLogin');
-    if (!location.hash && ['#tasks','#library','#reader','#rules'].includes(route))
+    if (!location.hash && ['#tasks','#library','#reader','#rules','#reports'].includes(route))
       history.replaceState(null, '', route);
   } catch {}
   main.innerHTML = empty(
@@ -1937,7 +1971,8 @@ async function start() {
   if (tab === 5 && admin()) bridge.draw({ nav: 'members' });
   if (location.hash === '#library' && !reviewing) tab = 4;
   if (location.hash === '#reader' && mine() && !reviewing) tab = 6;
-  if (location.hash === '#tasks' && mine() && !reviewing) tab = 7;
+  if (location.hash === '#tasks' && !reviewing) tab = 1;
+  if (location.hash === '#reports' && mine() && !reviewing) tab = 9;
   if (location.hash === '#rules' && mine() && !reviewing) tab = 8;
   libUI.restoreState(librarySession);
   render();
@@ -1949,11 +1984,11 @@ function firstUse() {
     '<section class="panel welcome"><div class="orb" style="--c:#6957ed">' +
     I('Layers', 21) +
     '</div><h2>' +
-    L('先从一件要推进的事开始', 'Start with one project') +
+    L('先从一件要推进的事开始', 'Start with one task') +
     '</h2><p class="note">' +
     L(
-      '已确认的工作可以直接立项。还在评估的想法先放进需求池。',
-      'Create a project for approved work or capture an idea for review.',
+      '已确认的工作可以直接创建任务。还在评估的想法先放进需求池。',
+      'Create a task for approved work or capture an idea for review.',
     ) +
     '</p><div class="row wrap">' +
     B('ask', L('记录需求', 'New request'), 'Inbox') +
@@ -1975,7 +2010,7 @@ function firstUse() {
               '">' +
               E(r.name) +
               '</button>' +
-              B('convert:' + r.id, L('转为项目', 'Convert'), 'ArrowRight', 'tbtn') +
+              B('convert:' + r.id, L('转为任务', 'Convert'), 'ArrowRight', 'tbtn') +
               '</div>',
           )
           .join('') +
@@ -1996,14 +2031,14 @@ let scope = [0, 1, 2].includes(savedScope) ? savedScope : 1,
   viewState = {},
   loginMode = false;
 const adminPage = () => tab === 5 && admin() && mine();
-const scopeLabels = [L('全部', 'All'), L('个人项目', 'Personal'), L('团队项目', 'Team')];
+const scopeLabels = [L('全部', 'All'), L('个人任务', 'Personal'), L('团队任务', 'Team')];
 const who = (id) => employee(teamState, id)?.name || '—';
 const scoped = () =>
   mine() && scope ? db.projects.filter((p) => (scope === 2 ? !!p.team : !p.team)) : db.projects;
 const writable = () => scoped().filter((p) => roleOf(p) >= 2);
 const typeLabel = (p) => (p.team ? scopeLabels[2] : scopeLabels[1]);
 const teamTag = (p) =>
-  mine() && p.team ? '<span class="teamMark" title="团队项目">' + I('People', 13) + '</span>' : '';
+  mine() && p.team ? '<span class="teamMark" title="团队任务">' + I('People', 13) + '</span>' : '';
 const caption = (p) =>
   '<span class="typeFlag ' +
   (p.team ? 'grouped' : '') +
@@ -2014,7 +2049,7 @@ const caption = (p) =>
 function scopeControl() {
   if (!mine() || !canUse(1) || (!admin() && !teamProjects.length) || ![0, 1, 3].includes(tab)) return '';
   return (
-    '<div class="seg scopeBar" aria-label="项目范围">' +
+    '<div class="seg scopeBar" aria-label="任务范围">' +
     scopeLabels
       .map((x, i) =>
         B(
@@ -2084,7 +2119,7 @@ async function commitWorkspace(draft) {
     (p) => p.team && JSON.stringify(p) !== JSON.stringify(teamProjects.find((t) => t.id === p.id)),
   );
   if (delta.length) {
-    if (delta.length !== 1) throw Error('请逐一提交项目。');
+    if (delta.length !== 1) throw Error('请逐一提交任务。');
     const p = delta[0];
     applyTeam(
       await sendChange(
@@ -2132,7 +2167,7 @@ async function refreshTeam(force = false) {
       if (!removed) return;
       dialog.close();
       bridge.draw({});
-      tell('项目访问范围已调整。');
+      tell('任务访问范围已调整。');
     }
     applyTeam(data);
     combine();
@@ -2163,7 +2198,7 @@ function accountPanel() {
       (teamState.passwords ? L('账号密码','Password') : '企业钉钉') +
       ' · ' +
       teamProjects.length +
-      ' 个团队项目'+(teamState.rights?.until?' · '+new Date(teamState.rights.until).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})+' 到期':'')+'</p></div>' +
+      ' 个团队任务'+(teamState.rights?.until?' · '+new Date(teamState.rights.until).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'})+' 到期':'')+'</p></div>' +
       (admin() && mine()
         ? B('admin', labels[5], 'Shield', 'pick') + B('syncpage', '钉钉同步', 'People', 'pick')
         : '') +
@@ -2175,7 +2210,7 @@ function accountPanel() {
 }
 async function teamHistory(p, rev) {
   const { record: old, latest, revisions } = await api('team/history?pid=' + p.id + '&rev=' + rev);
-  if (latest !== p.rev) throw Error('项目已有更新，请关闭详情并刷新后核对。');
+  if (latest !== p.rev) throw Error('任务已有更新，请关闭详情并刷新后核对。');
   const changes = [];
   function diff(title, a, b) {
     if (a !== b)
@@ -2190,10 +2225,10 @@ async function teamHistory(p, rev) {
       );
   }
   for (const [key, label] of Object.entries({
-    name: '项目名称',
+    name: '任务名称',
     owner: '负责人',
     goal: '目标与验收标准',
-    c: '项目颜色',
+    c: '任务颜色',
   })) {
     diff(label, key === 'c' ? palette[p.c] : p[key], key === 'c' ? palette[old.c] : old[key]);
   }
@@ -2243,7 +2278,7 @@ async function teamHistory(p, rev) {
       ? '<h3>请核对修改 · 上方是当前内容，下方是恢复结果</h3>' + changes.join('')
       : '<div class="tip">' +
         (revisions.length === 0
-          ? '项目下一次保存后，会在这里保留历史版本。'
+          ? '任务下一次保存后，会在这里保留历史版本。'
           : old.rev === latest
             ? '选择历史版本即可对比。'
             : '资料、计划和更正内容均无差异。') +
@@ -2257,11 +2292,11 @@ async function teamHistory(p, rev) {
     ) +
     '<button id="snapshotFile" type="button" class="quiet">导出此版本</button></div></div>';
   modal(
-    '团队项目 · 历史版本',
+    '团队任务 · 历史版本',
     content,
     changes.length
       ? submitBtn('确认恢复 v' + old.rev, 'detail:' + p.id)
-      : B('detail:' + p.id, '返回项目'),
+      : B('detail:' + p.id, '返回任务'),
     false,
     async () => {
       if (!changes.length) return;
@@ -2306,7 +2341,7 @@ async function teamHistory(p, rev) {
 }
 function teamPanel(p) {
   return (
-    '<div class="teamPeople"><div class="apart"><h3>项目成员 · ' +
+    '<div class="teamPeople"><div class="apart"><h3>任务成员 · ' +
     p.members.length +
     '</h3>' +
     (admin()
@@ -2376,7 +2411,7 @@ const bridge = {
       projectForm();
       return;
     }
-    if (['#library', '#reader'].includes(location.hash))
+    if (['#tasks', '#library', '#reader', '#rules', '#reports'].includes(location.hash))
       history.replaceState(null, '', location.href.split('#')[0]);
     dialog.close();
     reviewing = false;
@@ -2475,17 +2510,17 @@ function teamType(p, copy, req) {
     );
   if (req)
     return (
-      '<div class="row">' + caption({}) + grey('个人需求默认建立个人项目，可另建团队副本') + '</div>'
+      '<div class="row">' + caption({}) + grey('个人需求默认建立个人任务，可另建团队副本') + '</div>'
     );
   if (copy)
-    return '<div class="tip">原个人项目原样保留。请核对下方内容，历史进展、代码路径、证据和工具均不复制。</div>';
+    return '<div class="tip">原个人任务原样保留。请核对下方内容，历史进展、代码路径、证据和工具均不复制。</div>';
   if (!admin()) return '<div class="row">' + caption({}) + grey('仅当前账号可见') + '</div>';
   return (
-    '<label>项目类型<select name="kind" id="projectKind"><option value="me" ' +
+    '<label>任务类型<select name="kind" id="projectKind"><option value="me" ' +
     (scope !== 2 ? 'selected' : '') +
-    '>个人项目 · 仅自己可见</option><option value="team" ' +
+    '>个人任务 · 仅自己可见</option><option value="team" ' +
     (scope === 2 ? 'selected' : '') +
-    '>团队项目 · 按成员授权</option></select></label><div id="kindHint" class="small"></div>'
+    '>团队任务 · 按成员授权</option></select></label><div id="kindHint" class="small"></div>'
   );
 }
 function syncType() {
@@ -2495,10 +2530,10 @@ function syncType() {
     const team = s.value === 'team';
     $('kindHint').textContent = team
       ? '创建后请添加成员。填写负责人姓名不会自动授予权限。'
-      : '保留个人项目的完整功能，仅当前账号可见。';
+      : '保留个人任务的完整功能，仅当前账号可见。';
     $('metaTitle').textContent = team
-      ? L('项目标识', 'Project icon')
-      : L('代码、文件与项目标识', 'Repositories, files and project icon');
+      ? L('任务标识', 'Task icon')
+      : L('代码、文件与任务标识', 'Repositories, files and task icon');
     $('f').elements.links.parentElement.hidden = team;
     $('f').elements.links.disabled = team;
   };
@@ -2557,16 +2592,18 @@ function refreshExtras() {
 bootTeam();
 const center = createReader(readerDirectory, readerIcons);
 const libUI = createLibrary();
-const tasks = createTaskBoard();
-labels[7] = L('我的任务', 'My tasks');
-navicons[7] = 'List';
+const tasks = createTaskSupport();
+labels[9] = L('问题报告中心', 'Issue reports');
+navicons[9] = 'Bug';
 labels[8] = L('AI 开发守则', 'AI rules');
 navicons[8] = 'BookOpen';
 window.addEventListener('hashchange', () => {
   if (location.hash === '#rules' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
     return go(8);
-  if (location.hash === '#tasks' && mine() && canUse(7) && !loading && !pendingSave && !dialog.open && !reviewing)
-    tasks.act('list', 'all');
+  if (location.hash === '#tasks' && !loading && !pendingSave && !dialog.open && !reviewing)
+    return go(1);
+  if (location.hash === '#reports' && !loading && !pendingSave && !dialog.open && !reviewing)
+    return openReportCenter();
   if (location.hash === '#reader' && mine() && !loading && !pendingSave && !dialog.open && !reviewing)
     go(6);
   if (location.hash === '#library' && canUse(4) && !loading && !pendingSave && !dialog.open && !reviewing)

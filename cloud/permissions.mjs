@@ -41,7 +41,7 @@ export function validRights(r) {
     r &&
     typeof r.m === 'string' &&
     /^[012]{5}0[012]{3}$/.test(r.m) &&
-    /[12]/.test(r.m) &&
+    features.some(([i]) => r.m[i] !== '0') &&
     typeof r.extra === 'string' &&
     /^[01]{3}$/.test(r.extra) &&
     [...r.extra].every((flag, i) => flag === '0' || possible(r.m, i)) &&

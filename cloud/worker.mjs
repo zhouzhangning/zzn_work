@@ -36,7 +36,7 @@ async function login(key, status, message, info, change = false, result = {}) {
   const entry =
     info.bound && info.configured ? '<a href="/auth/dingtalk/start">钉钉扫码或授权登录</a>' : '';
   const prompt = signup
-    ? '管理员审核通过后，才能使用获准的功能和项目。'
+    ? '管理员审核通过后，才能使用获准的功能和任务。'
     : result.notice
       ? result.amend
         ? '补充申请说明后，再次输入密码和验证码提交。'
@@ -46,10 +46,10 @@ async function login(key, status, message, info, change = false, result = {}) {
           ? '请使用已开通的企业钉钉账号。'
           : '请联系管理员恢复企业配置。'
         : info.setup
-          ? '请用一次性凭证设置账号，原有项目和数据会保留。'
+          ? '请用一次性凭证设置账号，原有任务和数据会保留。'
           : change
             ? '临时密码仅用于本次设置。'
-            : '登录后继续查看项目、任务和信息中心。';
+            : '登录后继续查看任务和信息中心。';
   let page = loginPage
     .replace('{{class}}', signup ? 'signup' : '')
     .replace('{{links}}', links)
@@ -78,7 +78,7 @@ async function login(key, status, message, info, change = false, result = {}) {
     }
     page = page.replace('</textarea>', () => clean(result.fields.note) + '</textarea>');
     if (['查看项目', '项目协作', '个人工作'].includes(result.fields.intent))
-      page = page.replace('<option>' + result.fields.intent, '<option selected>' + result.fields.intent);
+      page = page.replace('<option value="' + result.fields.intent + '"', '<option selected value="' + result.fields.intent + '"');
   }
   if (result.notice) page = page.replace('<p role="alert">', '<p role="status" class="notice">');
   if (!signup) page = page.replace(/<!--register-->[\s\S]*?<!--endregister-->/, '');
@@ -441,6 +441,11 @@ async function handle(request, env, trace) {
       if (url.search) {
         if (url.search.length > 128 || [...url.searchParams].length !== 1) return locked(400);
         const params = url.searchParams;
+        if (params.get('view') === 'products') return Response.json(await reports(env, 'products'));
+        if (params.get('view') === 'summary') {
+          const { items } = await reports(env, 'summary');
+          return Response.json({ items, configured: !!key });
+        }
         if (params.get('view') === 'events') return Response.json(await reports(env, 'events'));
         if (params.has('id')) return Response.json(await reports(env, 'history', { id: params.get('id') }));
         return locked(400);

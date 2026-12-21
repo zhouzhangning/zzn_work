@@ -219,9 +219,8 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
   }
   function choosePlan(plan, template) {
     // Preserve existing archive access without granting it to new accounts.
-    const m = change(template, 7, original.m[7]);
-    const extra = possible(m, 1) ? change('000', 1, r.extra[1]) : '000';
-    set({ ...r, plan, m, extra });
+    const m = change(template, 7, original.m[7] === '0' ? '0' : '1');
+    set({ ...r, plan, m, extra: '000' });
   }
   async function save() {
     wait(true);
@@ -268,7 +267,7 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
             <button className="btn" disabled={busy} onClick={() => show('edit')}>
               返回修改
             </button>
-            <button className="btn primary" disabled={busy || unchanged} onClick={save}>
+            <button className="btn primary" disabled={busy || unchanged || !validRights(r)} onClick={save}>
               {busy ? '保存中…' : applicant ? '确认开通' : expired(u) ? '续期并保存' : '保存权限'}
             </button>
           </>
@@ -341,7 +340,7 @@ export function RightsDialog({ ctx, u, close, applicant = false, initial = 'edit
           {r.m[1] === '0' && r.m[3] !== '0' && (
             <p className="ar-tip">“我的任务”已关闭，周报不会包含任务内容。</p>
           )}
-          {!selected.length && r.m[7] === '0' && (
+          {!selected.length && (
             <div className="ar-error">请至少开放一个功能。暂停访问请在成员详情中停用账号。</div>
           )}
           <section>

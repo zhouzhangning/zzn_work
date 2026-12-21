@@ -167,16 +167,10 @@ async function mountLibraryReports(){
  const request=reportRequest={serial:viewSerial,actor};
  const active=()=>request===reportRequest&&request.serial===viewSerial&&request.actor===actor&&canSeeReports();
  try{
-  const {items}=await api('reports');
+  const {items}=await api('reports?view=products');
   if(!active())return;
-  // Keep only counts and timestamps, never the diagnostic payloads.
-  const totals=new Map();
-  for(const {product,count,lastAt} of items){
-   const row=totals.get(product)||{groups:0,count:0,lastAt:0};
-   row.groups++;row.count+=count;row.lastAt=Math.max(row.lastAt,lastAt);
-   totals.set(product,row);
-  }
-  reportTotals=totals;reportFailed=false;reportExpiry=Date.now()+30000;
+  reportTotals=new Map(items.map(({product,...totals})=>[product,totals]));
+  reportFailed=false;reportExpiry=Date.now()+30000;
  }catch{
   if(!active())return;
   reportFailed=true;reportExpiry=Date.now()+10000;

@@ -122,17 +122,17 @@ export class Journal {
 
 // Only named operations are allowed into the journal. Never forward request bodies or URLs.
 const modules = {
-  '/api/workspace': '个人项目',
-  '/api/restore': '个人项目恢复',
+  '/api/workspace': '个人任务',
+  '/api/restore': '个人任务恢复',
   '/api/library': '工具库',
   '/api/library/restore': '工具库恢复',
-  '/api/tasks': '个人任务',
+  '/api/tasks': '历史任务卡',
   '/api/dev-rules': '开发规则',
   '/api/reader': '信息中心',
-  '/api/team/history': '项目历史',
-  '/api/backups': '项目备份',
+  '/api/team/history': '任务历史',
+  '/api/backups': '任务备份',
   '/api/library/backups': '工具库备份',
-  '/api/team/project': '团队项目',
+  '/api/team/project': '团队任务',
   '/api/team/manage': '成员与授权',
   '/api/dingtalk/sync': '通讯录',
   '/api/accounts': '账号管理',

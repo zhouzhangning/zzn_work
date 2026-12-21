@@ -40,7 +40,7 @@ const reportUI = (() => {
         </div>
         <pre>Content-Type: application/json
 Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
-        <p class="note">${L('客户端密钥仅可上报，不能读取报告。请勿填入管理员密码。','The client key can only submit reports. Never use your admin password.')}</p>
+        <p class="note">${L('每个项目固定使用一个 product，可从工具卡复制。单次最多 8 KiB，发送前移除个人信息和凭据。上报密钥仅可提交报告。','Use a stable product ID from the tool card. Remove personal data and credentials before sending up to 8 KiB. The upload key only permits submissions.')}</p>
         <div class="row wrap">
           <button type="button" class="btn" id="riKey" disabled>${I('LockKeyhole',15)}${L('复制上报密钥','Copy upload key')}</button>
           <button type="button" class="btn" id="riSample">${I('Copy',15)}${L('复制 JSON 示例','Copy JSON sample')}</button>
@@ -160,7 +160,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
 
     function heading() {
       const time = order('last',events ? L('上报时间','Reported') : L('最近上报','Last seen'));
-      const label = `<span>${events ? L('问题与本次描述','Issue and report') : L('问题','Issue')}</span>`;
+      const label = `<span>${events ? L('本次上报','Report') : L('问题','Issue')}</span>`;
       const meta = `${product ? '' : `<span class="ri-desk">${L('所属项目','Project')}</span>`}<span class="ri-desk">${L('版本','Version')}</span>`;
       return `<div class="ri-head">${events ? time + label + meta : label + meta +
         `<span class="ri-desk">${order('count',L('上报次数','Count'))}</span>` + time}</div>`;
@@ -169,9 +169,9 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
     function line({ group: g, event, at }, index, max) {
       const activeRow = selected?.group.id === g.id && selected.event?.eventId === event?.eventId;
       const main = `<span class="ri-main">
-        <b>${E(g.message)}</b>
-        <small class="ri-desk">${E(event ? event.message : [g.code,g.module].filter(Boolean).join(' · '))}</small>
-        <small class="ri-mini">${E([product ? g.code : name(g.product), event ? event.message : g.version].join(' · '))}</small>
+        <b>${E(event?.message ?? g.message)}</b>
+        <small class="ri-desk">${E([g.code,g.module].filter(Boolean).join(' · '))}</small>
+        <small class="ri-mini">${E([product ? '' : name(g.product),g.code,event ? '' : g.version].filter(Boolean).join(' · '))}</small>
       </span>`;
       const meta = `${product ? '' : `<span class="ri-desk">${projectLabel(g.product)}</span>`}<span class="ri-desk">${badge(g.version)}</span>`;
       const time = `<span class="ri-date" title="${date(at,true)} UTC+8">${date(at,events)}</span>`;
@@ -204,7 +204,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
       const max = Math.max(1,...own.map(g => g.count));
       const rows = events ? history : groups.map(group => ({group, at: group.lastAt}));
       const filtered = rows.filter(({group: g,event}) => (!product || product === g.product) &&
-        (!term || [g.message,g.code,g.module,g.version,g.product,name(g.product),event?.message]
+        (!term || [event?.message ?? g.message,g.code,g.module,g.version,g.product,name(g.product)]
           .some(value => value?.toLowerCase().includes(term))));
       filtered.sort((a,b) => (ascending ? -1 : 1) * ((sort === 'count' && b.group.count - a.group.count) || b.at - a.at));
       const pages = Math.ceil(filtered.length / pageSize);
@@ -251,7 +251,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
       selected = row;
       drawList();
       const g = row.group;
-      detail.innerHTML = `<div class="apart ri-detail-title"><h2>${E(g.message)}</h2>${close('close',L('关闭详情','Close details'))}</div>
+      detail.innerHTML = `<div class="apart ri-detail-title"><h2>${E(row.event?.message ?? g.message)}</h2>${close('close',L('关闭详情','Close details'))}</div>
         <div class="ri-summary">${projectLabel(g.product)}${badge(g.version)}<span>${E(g.module)}</span></div>
         <div class="ri-summary"><code>${E(g.code)}</code><small>${L('首次上报','First seen')}　${date(g.firstAt)}</small></div>
         <div id="riTimeline">${waiting}</div>`;
@@ -291,7 +291,7 @@ Authorization: Bearer &lt;${L('上报密钥','upload key')}&gt;</pre>
       dismiss();
       try {
         if (reload) {
-          const data = await api('reports');
+          const data = await api('reports?view=summary');
           if (!active()) return;
           groups = data.items;
           history = null;

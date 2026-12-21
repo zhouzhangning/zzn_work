@@ -39,7 +39,13 @@ test('Pages serves the production host and forwards authenticated requests to th
   const ui = await send('/orbit.js', { headers });
   assert.equal(ui.status, 200);
   const bundle = await ui.text();
-  assert.match(bundle, /createTaskBoard\(\)/);
+  assert.match(bundle, /createTaskSupport\(\)/);
+  assert.doesNotMatch(bundle, /createTaskBoard\(\)|我的项目|代码工具库/);
+  assert.match(bundle, /项目管理中心/);
+  assert.match(bundle, /工具库中心/);
+  assert.match(bundle, /问题报告中心/);
+  assert.match(bundle, /#tasks.*tab = 1/);
+  assert.match(bundle, /#reports.*tab = 9/);
   assert.match(bundle, /href="\/orbit-handoff\.zip"/);
   const download = await send('/orbit-handoff.zip', { headers });
   assert.equal(download.status, 200);

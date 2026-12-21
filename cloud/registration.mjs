@@ -190,8 +190,13 @@ export class Registration {
       u = user(s, b.id);
       requireThat(u && !u.left && u.id !== OWNER, 403);
     }
-    const { m, plan, days, extra } = b.rights,
-      before = edit ? rightsOf(u) : null;
+    const { plan, days } = b.rights;
+    const before = edit ? rightsOf(u) : null;
+    // Older clients can submit a retired card grant. Preserve at most existing
+    // archive access. Never grant card access or publishing to a new account.
+    const archive = before && before.m[7] !== '0' && b.rights.m[7] !== '0' ? '1' : '0';
+    const m = b.rights.m.slice(0, 7) + archive + b.rights.m[8];
+    const extra = b.rights.extra[0] + '0' + b.rights.extra[2];
     const until = !days
       ? 0
       : before?.days === days && !expired(u)

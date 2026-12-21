@@ -18,7 +18,7 @@ const html = read(base + 'index.html')
 writeFileSync(out + 'index.html', html);
 writeFileSync(
   out + 'orbit.css',
-  read(base + 'orbit.css') + '\n' + read(ui + 'additions.css') + '\n' + read(ui + 'reader.css') + '\n' + read(ui + 'tasks.css') + '\n' + read(ui + 'reports.css'),
+  read(base + 'orbit.css') + '\n' + read(ui + 'additions.css') + '\n' + read(ui + 'reader.css') + '\n' + read(ui + 'tasks.css') + '\n' + read(ui + 'reports.css') + '\n' + read(ui + 'library-reports.css'),
 );
 for (const name of ['library.css', 'tool-covers.js']) copyFileSync(base + name, out + name);
 copyFileSync(ui + 'library.js', out + 'library.js');

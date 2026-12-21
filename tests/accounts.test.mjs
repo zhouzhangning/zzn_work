@@ -104,7 +104,9 @@ test('registration is isolated until reviewed, resubmission invalidates old deci
   const view = await (await api(member, uid, 'team')).json();
   assert.equal(view.admin, false);
   assert.ok(!view.s.registration && !view.s.reviewCount);
-  for (const path of ['access', 'tasks', 'reader', 'library', 'journal', 'dev-rules', 'backups', 'reports'])
+  for (const path of ['access', 'tasks', 'reader', 'library', 'journal', 'dev-rules', 'backups', 'reports',
+    'reports?view=products', 'reports?view=summary', 'reports?view=events',
+    'reports?id=00000000-0000-0000-0000-000000000000'])
     assert.equal((await api(member, uid, path)).status, 403, path);
   assert.equal((await api(member, uid, 'reports/key', {})).status, 403);
   const change = {
@@ -116,6 +118,7 @@ test('registration is isolated until reviewed, resubmission invalidates old deci
   };
   assert.equal((await admin({ ...change, id: 'u0' })).status, 403);
   assert.equal((await admin({ ...change, rights: { ...change.rights, m: '002002000' } })).status, 422);
+  assert.equal((await admin({ ...change, rights: { ...change.rights, m: '000000020' } })).status, 422);
   assert.equal((await admin(change)).status, 200);
   assert.equal((await api(member, uid, 'team')).status, 401);
   const other = await cookie(await login(fields));
@@ -196,10 +199,14 @@ test('registration can close without approving the backlog, and personal saves p
     ).status,
     422,
   );
-  const ok = await admin({ id: row.id, version: list.version, action: 'approve', rights, changes: [] });
+  // A cached client may still submit the old card and card-publish flags.
+  const ok = await admin({ id: row.id, version: list.version, action: 'approve',
+    rights: { ...rights, m: '222000020', extra: '010' }, changes: [] });
   assert.equal(ok.status, 200);
   const { id } = await ok.json();
   let token = await cookie(await login(fields));
+  assert.equal((await api(token, id, 'tasks')).status, 403);
+  assert.equal((await api(token, id, 'tasks', {})).status, 403);
   const get = async () => (await api(token, id, 'workspace')).json();
   const put = (workspace, revision) =>
     server.fetch('/api/workspace', {
@@ -478,11 +485,11 @@ test('server records backup reads and failed mutations without private bodies or
   let rows = [];
   for (let i = 0; i < 8; i++) {
     rows = (await (await call('journal')).json()).rows;
-    if (rows.some((e) => e.subject === '项目备份') && rows.some((e) => e.code === 422)) break;
+    if (rows.some((e) => e.subject === '任务备份') && rows.some((e) => e.code === 422)) break;
     await new Promise((resolve) => setTimeout(resolve, 40));
   }
-  assert.ok(rows.some((e) => e.subject === '项目备份' && e.cat === 1));
-  assert.ok(rows.some((e) => e.subject === '团队项目' && e.code === 422 && e.cat === 2));
+  assert.ok(rows.some((e) => e.subject === '任务备份' && e.cat === 1));
+  assert.ok(rows.some((e) => e.subject === '团队任务' && e.code === 422 && e.cat === 2));
   assert.ok(!JSON.stringify(rows).includes(tag));
 });
 

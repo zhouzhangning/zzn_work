@@ -62,9 +62,18 @@ export class Reports {
       const cutoff = now - 30 * day;
       const minute = Math.floor(now / 60000);
       const today = Math.floor((now + 8 * 3600000) / day);
-      if (op === 'list') {
+      if (op === 'products') {
         const items = this.run(
-          'SELECT id,product,version,code,module,message,detail,count,firstAt,lastAt ' +
+          'SELECT product,COUNT(*) AS groups,SUM(count) AS count,MAX(lastAt) AS lastAt ' +
+          'FROM reports WHERE lastAt>? GROUP BY product ORDER BY lastAt DESC LIMIT ?', cutoff, maxGroups,
+        ).toArray();
+        return { ok: true, value: { items } };
+      }
+      if (op === 'list' || op === 'summary') {
+        // Only the original API requires detail. The UI fetches one timeline on demand.
+        const fields = op === 'list' ? ',detail' : '';
+        const items = this.run(
+          'SELECT id,product,version,code,module,message,count,firstAt,lastAt' + fields + ' ' +
           'FROM reports WHERE lastAt>? ORDER BY lastAt DESC,seq DESC LIMIT ?', cutoff, maxGroups,
         ).toArray();
         return { ok: true, value: { items } };

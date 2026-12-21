@@ -344,3 +344,11 @@
     padding: 5px;
   }
 }
+
+/* The two project services share one collapsible navigation group. */
+#centerNav { margin: 2px 0 3px 21px; padding-left: 10px; border-left: 1px solid var(--line); }
+#centerNav .nav { gap: 8px; padding-left: 10px; font-size: 13px; }
+#side .centerToggle { padding-right: 9px; }
+@media (max-width: 720px) {
+  #centerNav { margin-left: 16px; padding-left: 7px; }
+}

@@ -41,7 +41,7 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
   assert.equal((await post(report, { Authorization: '' })).status, 401);
   assert.equal((await post(report, { Authorization: 'Bearer ' + key })).status, 401);
   const unknown = '?id=' + crypto.randomUUID();
-  for (const path of ['', '/key', '?view=events', unknown]) {
+  for (const path of ['', '/key', '?view=products', '?view=summary', '?view=events', unknown]) {
     assert.equal((await server.fetch('/api/reports' + path, { headers: { Authorization: 'Bearer ' + token } })).status, 401);
   }
   assert.equal((await post(report, { 'Content-Type': 'text/plain' })).status, 415);
@@ -53,7 +53,7 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
     assert.equal((await post(body)).status, 422);
 
   const owner = await login();
-  for (const path of ['', '?view=events', unknown]) {
+  for (const path of ['', '?view=products', '?view=summary', '?view=events', unknown]) {
     assert.equal((await owner(path, { 'X-Orbit-Account': 'u1' })).status, 401);
     assert.equal((await owner(path, { 'X-Orbit': '' })).status, 403);
     assert.equal((await owner(path, {}, 'POST')).status, 405);
@@ -81,6 +81,11 @@ test('upload key only permits bounded JSON submissions, inbox and credential req
   assert.equal(row.detail, '~/app/main.js');
   assert.equal(row.product, report.product);
   assert.ok(row.firstAt <= row.lastAt);
+  const { detail, ...summary } = row;
+  assert.deepEqual(await (await owner('?view=summary')).json(), { configured: true, items: [summary] });
+  assert.deepEqual(await (await owner('?view=products')).json(), {
+    items: [{ product: report.product, groups: 1, count: 2, lastAt: row.lastAt }],
+  });
   const feed = await owner('?view=events');
   assert.match(feed.headers.get('cache-control'), /no-store/);
   const { items } = await feed.json();

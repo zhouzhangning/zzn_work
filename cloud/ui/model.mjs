@@ -3,10 +3,10 @@ export const root = 'all';
 export const OWNER = 'u0';
 export const roleList = ['禁止访问', '只读', '协作者', '负责人', '管理员'];
 export const roleNotes = [
-  '无法查看项目和动态',
-  '可查看项目进度和共享记录',
+  '无法查看任务和动态',
+  '可查看任务进度和共享记录',
   '可追加进展，修改自己的记录',
-  '可管理项目内容和全部进展',
+  '可管理任务内容和全部进展',
   '可管理组织、授权、审计与恢复',
 ];
 export const statusText = { active: '已启用', pending: '待激活', disabled: '已停用' };
