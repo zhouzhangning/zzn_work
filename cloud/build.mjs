@@ -18,7 +18,8 @@ const html = read(base + 'index.html')
 writeFileSync(out + 'index.html', html);
 writeFileSync(
   out + 'orbit.css',
-  read(base + 'orbit.css') + '\n' + read(ui + 'additions.css') + '\n' + read(ui + 'reader.css') + '\n' + read(ui + 'tasks.css') + '\n' + read(ui + 'reports.css') + '\n' + read(ui + 'library-reports.css'),
+  [base + 'orbit.css', ...['additions', 'reader', 'tasks', 'reports', 'library-reports',
+    'lifecycle-views', 'lifecycle-detail', 'lifecycle-form'].map(name => ui + name + '.css')].map(read).join('\n'),
 );
 for (const name of ['library.css', 'tool-covers.js']) copyFileSync(base + name, out + name);
 copyFileSync(ui + 'library.js', out + 'library.js');
@@ -51,7 +52,9 @@ const rules = buildSync({
   entryPoints: [ui + 'rule-guide.mjs'], bundle: true, write: false,
   format: 'iife', globalName: 'RuleGuide', target: 'es2021',
 }).outputFiles[0].text;
-writeFileSync(out + 'orbit.js', [bootstrap + reader, rules, read(ui + 'rule-book.js'), read(ui + 'dev-rules.js'), read(ui + 'tasks.js'), read(ui + 'reports.js'), read(ui + 'continuity.js'), read(ui + 'workspace-tools.js'), read(ui + 'orbit.js')].join('\n'));
+writeFileSync(out + 'orbit.js', [bootstrap + reader, rules, ...['rule-book', 'dev-rules',
+  'tasks', 'reports', 'continuity', 'workspace-tools', 'lifecycle-detail', 'lifecycle-form',
+  'orbit'].map(name => read(ui + name + '.js'))].join('\n'));
 buildSync({
   entryPoints: [ui + 'team.jsx'],
   outfile: out + 'team.js',

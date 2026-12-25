@@ -60,30 +60,57 @@ async function retryLibrary() {
   tell(L('工具库已重新加载。','Tool library reloaded.'));
 }
 
+// A milestone, a check-in and the project target are independent commitments.
+// A single project can match more than one day but never appears twice in a list.
+function lifeDates(l) {
+  if (l.s === 2) return [];
+  return ['follow', 'due', 'end']
+    .filter(kind => l[kind])
+    .map(kind => ({kind, date:l[kind]}))
+    .sort((a,b) => a.date.localeCompare(b.date));
+}
+function lifeMissing(l) {
+  return l.s !== 2 && (!l.due || !l.end || ((l.s === 1 || l.s === 3) && !l.follow));
+}
+function lifeAtRisk(l) {
+  return l.s !== 2 && !!l.end && (l.due > l.end || l.follow > l.end);
+}
+function lifeLane(l) {
+  return l.phase || String(l.s);
+}
 function taskMatches(p, criterion) {
   if (criterion === 'archived') return !!p.archived;
   if (p.archived) return false;
-  const {due,s} = last(p);
+  const l = last(p);
   if (criterion === 'all') return true;
-  if (criterion === 'live') return active(p);
-  if (!['due','overdue','today','week'].includes(criterion)) return s === +criterion;
-  if (!due || !active(p)) return false;
+  if (criterion === 'live') return l.s !== 2;
+  if (criterion === 'missing') return lifeMissing(l);
+  if (criterion === 'risk') return lifeAtRisk(l);
+  if (!['due','overdue','today','week','lateProject','lateNode','checkIn'].includes(criterion))
+    return lifeLane(l) === criterion;
   const now = today();
-  if (criterion === 'overdue') return due < now;
-  if (criterion === 'today') return due === now;
-  if (criterion === 'week') return due >= mon(now) && due <= add(mon(now),6);
-  return due >= now && due <= add(now,6);
+  return lifeDates(l).some(({kind,date}) => {
+    if (criterion === 'lateProject') return kind === 'end' && date < now;
+    if (criterion === 'lateNode') return kind === 'due' && date < now;
+    if (criterion === 'checkIn') return kind === 'follow' && date <= now;
+    if (criterion === 'overdue') return date < now;
+    if (criterion === 'today') return date === now;
+    if (criterion === 'week') return date >= mon(now) && date <= add(mon(now),6);
+    return date >= now && date <= add(now,6);
+  });
 }
 function taskMaintenance(p) {
   const history = mine() && admin() && !p.team
     ? B('taskVersions:' + p.id,L('历史版本','Versions'),'Database','quiet') : '';
-  const archive = roleOf(p) >= 3 ? B('archive:' + p.id,
+  const archive = roleOf(p) >= 3 && (p.archived || last(p).s === 2) ? B('archive:' + p.id,
     p.archived ? L('取消归档','Unarchive') : L('归档任务','Archive task'), '', 'quiet') : '';
   return history || archive ? '<div class="row section">' + history + archive + '</div>' : '';
 }
 async function archiveTask(p) {
   if (!p || roleOf(p) < 3) return;
   const undo = !!p.archived;
+  if (!undo && last(p).s !== 2)
+    return tell(L('请先完成验收结项或终止项目，再归档。','Close or stop the project before archiving.'));
   if (!undo && !confirm(L('归档后将移出当前任务，历史进展仍会出现在周报。可在「已归档」中恢复。','Hide this task from active views? Its history stays in weekly reports. You can unarchive later.'))) return;
   await mutate(d => {
     const item = d.projects.find(x => x.id === p.id);
@@ -119,7 +146,7 @@ async function personalVersions(p, file) {
   const describe = (item, label) => {
     const l = last(item);
     return '<div class="tip"><b>'+label+' · '+E(item.name)+'</b><p class="note">'+
-      E([item.owner, status[l.s],item.archived?L('已归档','Archived'):'',l.node,l.due].filter(Boolean).join(' · '))+
+      E([item.owner, lifeStatus(l),item.archived?L('已归档','Archived'):'',l.node,lifeSchedule(l)].filter(Boolean).join(' · '))+
       '</p><p class="pre">'+E(l.next || l.t)+'</p><details><summary>'+item.logs.length+L(' 条进展',' updates')+
       '</summary><p class="pre">'+E([item.goal,item.links,...item.logs.map(a=>[a.d,a.t,a.next,a.proof].filter(Boolean).join(' · '))].join('\n'))+
       '</p></details></div>';

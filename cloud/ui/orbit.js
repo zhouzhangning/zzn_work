@@ -296,10 +296,10 @@ const palette = ['#6957ed', '#397ff0', '#f08a36', '#0eb397', '#a260df', '#e05d83
 const status = [
     L('推进中', 'In progress'),
     L('待协调', 'Needs input'),
-    L('已完成', 'Completed'),
-    L('已搁置', 'On hold'),
+    L('已结项', 'Closed'),
+    L('已暂停', 'Paused'),
   ],
-  stateColor = ['var(--green)', 'var(--gold)', 'var(--blue)', 'var(--muted)'],
+  stateColor = ['var(--blue)', 'var(--gold)', 'var(--green)', 'var(--muted)'],
   labels = [
     L('工作台', 'Overview'),
     L('我的任务', 'My tasks'),
@@ -309,11 +309,55 @@ const status = [
   ],
   navicons = ['LayoutDashboard', 'Layers', 'Inbox', 'ChartNoAxesCombined', 'Box'];
 const last = (p) => p.logs.at(-1),
-  active = (p) => last(p).s < 2,
+  active = (p) => last(p).s !== 2,
   orb = (p) => `<span class="orb" style="--c:${palette[p.c]}">${I(glyphs[p.c], 16)}</span>`;
 const tag = (name, color) =>
     `<span class="tag" style="--k:${color}"><span class="pip"></span>${E(name)}</span>`,
-  badge = (p) => tag(status[last(p).s], stateColor[last(p).s]);
+  badge = (p) => tag(lifeStatus(last(p)), lifeColor(last(p)));
+function lifeStatus(l) {
+  if (l.phase === 'review') return L('待验收', 'In review');
+  if (l.phase === 'stopped') return L('已终止', 'Stopped');
+  return status[l.s];
+}
+function lifeColor(l) {
+  return l.phase === 'review' ? 'var(--green)' : l.phase === 'stopped' ? 'var(--red)' : stateColor[l.s];
+}
+function lifeDateLabel(l, kind) {
+  if (kind === 'follow') return l.s === 3 ? L('复查', 'Revisit') : L('跟进', 'Follow up');
+  if (kind === 'due') return l.phase === 'review' ? L('验收', 'Review') : L('节点', 'Milestone');
+  if (kind === 'end') return L('计划结束', 'Target end');
+  return L('实际结束', 'Actual end');
+}
+function lifeDateKeys(l) {
+  if (l.s === 2) return ['end','actual'];
+  return l.follow || l.s === 1 || l.s === 3 ? ['follow','due','end'] : ['due','end'];
+}
+function lifeSchedule(l) {
+  return lifeDateKeys(l)
+    .map(k => lifeDateLabel(l,k) + ' ' + (l[k] || (l.s === 2 ? L('未记录', 'Not recorded') : L('待补', 'TBD'))))
+    .join(' · ');
+}
+function lifeShort(d) {
+  return d && d.slice(0,4) !== today().slice(0,4) ? d : short(d);
+}
+function lifeDateFlags(l, now = today()) {
+  if (l.s === 2) return [];
+  const flags = lifeDates(l).filter(x => x.date < now).map(x =>
+    lifeDateLabel(l,x.kind) + L('逾期 ', ' overdue by ') + days(now,x.date) + L(' 天','d'));
+  if (lifeAtRisk(l)) flags.push(L('超出项目计划', 'Beyond project target'));
+  if (!l.due) flags.push(L('节点待排期', 'Milestone TBD'));
+  if (!l.end) flags.push(L('缺计划结束日', 'Target end TBD'));
+  if (!l.follow && (l.s === 1 || l.s === 3)) flags.push(lifeDateLabel(l,'follow') + L('待排期', ' TBD'));
+  return flags;
+}
+function lifeNext(l) {
+  if (l.s === 2) return l.t;
+  return [
+    l.phase === 'review' && l.reviewer && !l.next?.includes(l.reviewer) ? L('验收人 ', 'Reviewer ') + l.reviewer : '',
+    l.s === 1 ? l.dependency : '',
+    l.next || l.node || L('补充下一步', 'Define the next step'),
+  ].filter(Boolean).join(' · ');
+}
 const empty = (txt, btn = '') => `<div class="empty">${I('Layers', 26)}${txt}${btn}</div>`;
 let timer;
 function tell(msg) {
@@ -481,7 +525,6 @@ const ongoing = () => scoped().filter(active),
       .flatMap((p) => p.logs.map((l, j) => ({ p, l, j })))
       .filter((x) => x.l.t)
       .sort((a, b) => b.l.d.localeCompare(a.l.d) || b.j - a.j);
-const pending = (p) => active(p) && last(p).due && last(p).due <= ago(6);
 function validate(x) {
   const str = (...u) => u.every((v) => typeof v === 'string'),
     ids = new Set(),
@@ -514,7 +557,8 @@ function validate(x) {
         !Number.isInteger(a.s) ||
         !status[a.s] ||
         (a.start && !valid(a.start)) ||
-        (a.due && !valid(a.due))
+        (a.due && !valid(a.due)) ||
+        !validLifeFields(a)
       )
         fail();
       prev = a.d;
@@ -570,7 +614,7 @@ ${
      )
      .join('') ||
    L(
-     '<div class="small" style="padding:0 12px">还没有进行中的任务</div>',
+       '<div class="small" style="padding:0 12px">暂无未结束的任务</div>',
      '<div class="small" style="padding:0 12px">No active projects</div>',
    )
  }`
@@ -609,12 +653,12 @@ function metrics() {
     feed = news();
   const sets = [
     [
-      L('进行中项目', 'Active projects'),
+      L('未结束项目', 'Open projects'),
       'Layers',
       live.length,
       '#705bee',
       'all',
-      L('近 14 天的活跃项目数', 'Active projects by day · last 14 days'),
+      L('近 14 天未结束项目数，含暂停待复查', 'Open projects by day including paused projects · last 14 days'),
     ],
     [
       L('本周进展', 'Updates this week'),
@@ -635,10 +679,10 @@ function metrics() {
     [
       L('7 天内到期', 'Due in 7 days'),
       'Flag',
-      live.filter((p) => pending(p) && last(p).due >= today()).length,
+      live.filter((p) => taskMatches(p,'due')).length,
       '#0bab89',
       'due',
-      L('未来 14 天的每日节点数', 'Milestones due by day · next 14 days'),
+      L('未来 14 天每日需跟进、节点到期或计划结束的项目数', 'Projects with a check-in, milestone or target end · next 14 days'),
     ],
   ];
   return (
@@ -648,17 +692,32 @@ function metrics() {
         const vals = Array.from({ length: 14 }, (_, j) => {
           const d = ago(i === 3 ? j : j - 13);
           if (i === 1) return feed.filter((x) => x.l.d <= d && x.l.d > add(d, -3)).length;
-          if (i === 3) return live.filter((p) => last(p).due === d).length;
+          if (i === 3) return live.filter((p) => lifeDates(last(p)).some(x => x.date === d)).length;
           return scoped().filter((p) => {
             const r = p.logs.filter((z) => z.d <= d).at(-1);
-            return r && (i === 0 ? r.s < 2 : r.s === 1);
+            return r && (i === 0 ? r.s !== 2 : r.s === 1);
           }).length;
         });
         return `<button class="metric panel" style="--c:${color}" data-a="metric:${a}" title="${title}"><div class="row"><span class="chipicon">${I(icon, 16)}</span>${name}</div><div class="apart"><strong>${n}</strong>${spark(vals, i)}</div></button>`;
       })
       .join('') +
-    '</div>'
+      '</div>' + lifeFocus(live)
   );
+}
+function lifeFocus(live) {
+  const chips = [
+    ['today', L('今日到期', 'Due today')],
+    ['overdue', L('已逾期', 'Overdue')],
+    ['checkIn', L('需跟进或复查', 'Check-ins due')],
+    ['review', L('待验收', 'In review')],
+    ['risk', L('超出项目计划', 'Beyond project target')],
+    ['missing', L('待补排期', 'Missing dates')],
+  ].map(([key,label]) => {
+    const count = live.filter(p => taskMatches(p,key)).length;
+    if (!count) return '';
+    return B('metric:'+key, label+' <b>'+count+'</b>', '', 'lifeChip '+key);
+  }).join('');
+  return chips ? '<div class="lifeFocus">'+chips+'</div>' : '';
 }
 const nDays = () => (innerWidth < 600 ? 7 : innerWidth < 1110 ? 10 : 15);
 function timeline(list) {
@@ -675,13 +734,18 @@ function timeline(list) {
   const controls = `<div class="row period">${ico('back', 'ChevronLeft', L('向前一周', 'Previous week'))}<b>${title}</b>${ico('forward', 'ChevronRight', L('向后一周', 'Next week')) + B('today', L('今天', 'Today'), '', 'btn')}</div>`;
   const bar = (p) => {
     const l = last(p);
-    if (!l.due && roleOf(p) < 3) return grey('待排期');
-    if (!l.due) return B('edit:' + p.id, L('添加计划日期', 'Schedule'), 'Plus', 'offdate');
+    if (!l.due) return (roleOf(p) >= 3 && B('edit:' + p.id, L('添加节点日期', 'Schedule milestone'), 'Plus', 'offdate')) ||
+      B('detail:'+p.id, L('节点待排期', 'Milestone TBD'), '', 'offdate');
     const a = l.start || l.due,
       left = Math.max(0, days(a, start)),
       right = Math.min(n, days(l.due, start) + 1);
     if (right <= left) return B('locate:' + p.id, short(l.due) + (a > end ? ' →' : ' ←'), '', 'offdate');
     return `<button class="bar ${a < start ? 'sl' : ''} ${l.due > end ? 'sr' : ''}" data-a="detail:${p.id}" title="${E(p.name + ' · ' + (l.node || l.next) + '　' + a + ' — ' + l.due)}" style="--c:${palette[p.c]};--left:calc(${(left / n) * 100}% + 3px);--w:calc(${((right - left) / n) * 100}% - 6px)"><span class="clip">${E(l.node || l.next || p.name)}</span>${l.due <= end ? I('Diamond', 10) : ''}</button>`;
+  };
+  const scheduleRow = (p) => {
+    const l = last(p), hint = p.name+' · '+lifeSchedule(l);
+    return '<div class="rowbar lifeRow"><div class="lifeBar">'+bar(p)+'</div>' +
+      B('detail:'+p.id, lifeDateList(l), '', 'lifeRowDates', hint) + '</div>';
   };
   return `<section class="panel"><div class="panelhead apart"><div class="row"><h2>${L('项目排期', 'Roadmap')}</h2><span class="vline hideM"></span>${seg([L('时间线', 'Timeline'), L('列表', 'List')], view, 'view', ['ChartNoAxesGantt', 'List'])}</div>${view ? '' : controls}</div>
  ${
@@ -695,7 +759,7 @@ function timeline(list) {
        : `<div class="chart" style="--n:${n}"><div class="names"><div class="thead"><span>${L('项目名称', 'Project')}</span><span class="hideM tabOwner">${L('负责人', 'Owner')}</span><span class="hideM">${L('状态', 'Status')}</span></div>${list.map((p) => `<button class="pname" title="${E(p.name)}" data-a="detail:${p.id}"><span class="row grow">${orb(p)}${scope === 0 ? teamTag(p) : ''}<span class="clip grow">${E(p.name)}</span></span><span class="hideM tabOwner">${owner(p, false)}</span><span class="hideM">${badge(p)}</span></button>`).join('')}</div>
  <div class="dates"><div class="days">${dd.map((d) => `<div class="day ${d === today() ? 'now' : ''}">${EN ? date(d).toLocaleDateString('en-GB', { weekday: 'short' }) : '周' + dayname(d)}<b>${+d.slice(8)}</b></div>`).join('')}</div>
  <div class="grid">${dd.map((d) => `<div class="${['六', '日'].includes(dayname(d)) ? 'weekend' : ''} ${d === today() ? 'todayline' : ''}"></div>`).join('')}</div>
- ${list.map((p) => '<div class="rowbar">' + bar(p) + '</div>').join('')}</div></div>`
+ ${list.map(scheduleRow).join('')}</div></div>`
  }</section>`;
 }
 function feedHTML(items) {
@@ -717,17 +781,36 @@ function when(d) {
         ? L('明天', 'Tomorrow')
         : short(d);
 }
+function lifeDateList(l) {
+  const now = today();
+  return lifeDateKeys(l).map(k => {
+    const d = l[k];
+    const style = !d ? 'missing' : l.s === 2 ? '' : d < now ? 'late' : d === now ? 'dueNow' : '';
+    const text = d ? lifeShort(d) : l.s === 2 ? L('未记','N/A') : L('待补','TBD');
+    const warning = style === 'late' ? L('逾期','Late') : style === 'dueNow' ? L('今天','Today') : '';
+    return '<span class="lifeDate '+style+'">'+lifeDateLabel(l,k)+' '+E(text)+(warning ? ' <b>'+warning+'</b>' : '')+'</span>';
+  }).join('');
+}
 function todoHTML(list) {
   return (
     list
       .map((p) => {
         const a = last(p);
-        return `<button class="entry todo" data-a="${roleOf(p) >= 2 ? 'log' : 'detail'}:${p.id}">${I('CircleDashed', 16)}<span class="grow"><b class="clip">${E(a.next || a.node || L('补充下一步', 'Define the next step'))}</b><small class="clip">${E(p.name)}</small></span><span class="due ${a.due && a.due < today() ? 'urgent' : ''}">${a.due && a.due < today() ? L('逾期 ', 'Overdue ') + days(today(), a.due) + L(' 天', ' days') : when(a.due)}</span></button>`;
+          const first = lifeDates(a)[0];
+          const overdue = first && first.date < today();
+          const due = first ? lifeDateLabel(a,first.kind)+' '+(overdue
+            ? L('逾期 ', 'overdue ')+days(today(),first.date)+L(' 天','d')
+            : when(first.date)) : L('待排期','Schedule needed');
+          const action = roleOf(p) >= 2 && actionAllowed('log:'+p.id) ? 'log' : 'detail';
+          return `<button class="entry todo lifeTodo" data-a="${action}:${p.id}">${I('CircleDashed', 16)}<span class="grow"><b class="clip">${E(lifeNext(a))}</b><small class="clip">${E(p.name)} · ${lifeStatus(a)}</small><span class="lifeDates">${lifeDateList(a)}</span></span><span class="due ${overdue ? 'urgent' : ''}">${E(due)}</span></button>`;
       })
       .join('') || empty(L('暂时没有待跟进事项', 'No follow-ups'))
   );
 }
-const sorted = () => ongoing().sort((a, b) => (last(a).due || 'z').localeCompare(last(b).due || 'z'));
+const sorted = () => ongoing()
+  .map(p => ({p, first:lifeDates(last(p))[0]?.date || ''}))
+  .sort((a,b) => a.first.localeCompare(b.first))
+  .map(x => x.p);
 function home() {
   if (mine() && (!canUse(1) || (!scoped().length && !canUse(1,2)))) {
     const links=[1,8,6,4,9,2,3].filter(i=>canUse(i));
@@ -766,39 +849,55 @@ function home() {
   );
 }
 
+function lifeTaskDates(l) {
+  return '<span class="lifeDates">'+lifeDateList(l)+(lifeAtRisk(l) ?
+    '<span class="lifeWarning">'+L('超出项目计划','Beyond project target')+'</span>' : '')+'</span>';
+}
 function table(ps) {
   return (
-    `<div class="labels tableitem"><span>${L('任务名称', 'Task')}</span><span>${L('负责人', 'Owner')}</span><span>${L('状态', 'Status')}</span><span>${L('下一步', 'Next action')}</span><span>${L('节点日期', 'Due date')}</span></div>` +
+    `<div class="labels tableitem lifeTask"><span>${L('任务名称', 'Task')}</span><span>${L('负责人', 'Owner')}</span><span>${L('状态', 'Status')}</span><span>${L('下一步 / 结果', 'Next action / result')}</span><span>${L('跟进与排期', 'Check-ins and dates')}</span></div>` +
     ps
       .map((p) => {
-        let l = last(p);
-        return `<button class="tableitem" data-a="detail:${p.id}"><span class="row">${orb(p)}${scope === 0 ? teamTag(p) : ''}<b class="clip">${E(p.name)}</b></span>${owner(p)}${badge(p)}<span class="clip">${E(active(p) ? l.next || l.node : l.t)}</span><span>${short(l.due)}</span></button>`;
+        const l = last(p);
+        return `<button class="tableitem lifeTask" data-a="detail:${p.id}"><span class="row">${orb(p)}${scope === 0 ? teamTag(p) : ''}<span class="lifeName"><b class="clip">${E(p.name)}</b>${l.node && l.s !== 2 ? '<small class="clip">'+E(l.node)+'</small>' : ''}</span></span>${owner(p)}${badge(p)}<span class="lifeResult">${E(lifeNext(l))}</span>${lifeTaskDates(l)}</button>`;
       })
       .join('')
   );
 }
+function lifeColumns() {
+  return [{s:0}, {s:1}, {s:0,phase:'review'}, {s:3}, {s:2}, {s:2,phase:'stopped'}];
+}
 function projects() {
   const filtered = scoped(filter === 'archived').filter(p=>taskMatches(p,filter));
-  const board = [0, 1, 2, 3]
-    .map((s) => {
-      const items = filtered.filter((p) => last(p).s === s);
-      return s === 3 && !items.length
-        ? ''
-        : `<section class="column" data-col="${s}"><div class="apart">${tag(status[s], stateColor[s])}<small>${items.length}</small></div>
- ${items.map((p) => `<button class="procard panel" draggable="${!p.archived && roleOf(p) >= 3}" data-id="${p.id}" style="--c:${palette[p.c]}" data-a="detail:${p.id}"><div class="row">${orb(p)}${scope === 0 ? teamTag(p) : ''}<b class="clip grow">${E(p.name)}</b>${owner(p, false)}</div><p class="note pre">${E(active(p) ? last(p).next || last(p).node : last(p).t)}</p><div class="apart small"><span class="clip">${E(last(p).node || L('未设节点', 'No milestone'))}</span><span>${short(last(p).due)}</span></div></button>`).join('')}</section>`;
+  const filters = [
+    ['all', L('全部任务', 'All tasks')], ['live', L('未结束', 'Open projects')],
+    ['overdue', L('已逾期','Overdue')], ['today', L('今日到期','Due today')],
+    ['week', L('本周到期','Due this week')], ['due', L('7 天内到期', 'Due in 7 days')],
+    ['checkIn', L('需跟进或复查','Check-ins due')], ['missing', L('待补排期','Missing dates')],
+    ['lateNode', L('节点或验收逾期','Late milestones / reviews')], ['lateProject', L('项目超期','Late projects')],
+    ['risk', L('超出项目计划','Beyond project target')],
+    ...lifeColumns().map(l => [lifeLane(l), lifeStatus(l)]), ['archived', L('已归档','Archived')],
+  ];
+  const board = projectMode && lifeColumns()
+    .map((l) => {
+      const lane = lifeLane(l);
+      const items = filtered.filter((p) => lifeLane(last(p)) === lane);
+      if (!items.length && (filter !== 'all' || l.phase === 'stopped')) return '';
+      return `<section class="column" data-col="${lane}"><div class="apart">${tag(lifeStatus(l), lifeColor(l))}<small>${items.length}</small></div>
+ ${items.map((p) => `<button class="procard panel lifeCard" draggable="${!p.archived && roleOf(p) >= 3}" data-id="${p.id}" style="--c:${palette[p.c]}" data-a="detail:${p.id}"><div class="row">${orb(p)}${scope === 0 ? teamTag(p) : ''}<b class="clip grow">${E(p.name)}</b>${owner(p, false)}</div><p class="note pre">${E(lifeNext(last(p)))}</p><div class="small">${last(p).s !== 2 ? '<span class="clip">'+E(last(p).node || L('未设节点','No milestone'))+'</span>' : ''}${lifeTaskDates(last(p))}</div></button>`).join('')}</section>`;
     })
     .join('');
   return (
     head(L('我的任务', 'My tasks'), actions()) +
     `<div class="filter apart">${seg([L('列表', 'List'), L('看板', 'Board')], projectMode, 'pm', ['List', 'Columns3'])}
- <select id="pf" aria-label="筛选任务">${[['all', L('全部任务', 'All tasks')], ['live', L('进行中的任务', 'Active tasks')], ['overdue',L('已逾期','Overdue')], ['today',L('今日到期','Due today')], ['week',L('本周到期','Due this week')], ['archived',L('已归档','Archived')], ['due', L('7 天内到期', 'Due in 7 days')], ...status.map((s, i) => [String(i), s])].map(([k, v]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` +
+ <select id="pf" aria-label="${L('筛选任务','Filter tasks')}">${filters.map(([k, v]) => `<option value="${k}" ${filter === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>` +
     (!filtered.length
       ? empty(
           L('暂无匹配任务', 'No matching tasks'),
           scope === 2 && !admin() && mine() ? '' : B('new', L('新建任务', 'New task'), 'Plus'),
         )
       : projectMode
-        ? '<div class="board">' + board + '</div>'
+          ? '<div class="board lifeBoard">' + board + '</div>'
         : '<div class="panel listwrap">' + table(filtered) + '</div>')
   );
 }
@@ -816,36 +915,47 @@ function reportRows() {
   const end = add(week, 6),
     stop = end > today() ? today() : end;
   const parts = [[], [], []];
+  const actions = lifeActionLabels();
   for (const p of scoped(true)) {
     const logs = p.logs.filter((l) => l.d <= stop),
       l = logs.at(-1);
     if (!l) continue;
-    const lines = logs
-      .filter((a) => a.d >= week && a.t)
-      .map(
-        (a) =>
-          short(a.d) +
-          '　' +
-          (p.team ? who(a.author) + ' · ' : '') +
-          a.t +
-          (proofs && a.proof ? L('　依据：', '　Evidence: ') + a.proof : ''),
-      );
+    const lines = [];
+    logs.forEach((a,i) => {
+      if (a.d < week || (!a.t && !a.action)) return;
+      const prior = logs[i-1];
+      const notes = [
+        p.team && who(a.author),
+        Object.hasOwn(actions,a.action) && actions[a.action],
+        a.t,
+        a.nodeDone && [prior?.node, a.nodeDone].filter(Boolean).join(' '),
+        a.s === 2 && a.reviewer && L('验收人 ', 'Accepted by ') + a.reviewer,
+        a.action === 'plan' && a.end && prior?.end !== a.end &&
+          L('计划结束 ', 'Target end ') + [prior?.end,a.end].filter(Boolean).join(' → '),
+        a.action === 'delay' && [prior?.due, a.due].filter(Boolean).join(' → '),
+        a.reason,
+        a.s === 2 && lifeSchedule(a),
+      ].filter(Boolean);
+      if (!p.team && proofs && a.proof) notes.push(L('依据：', 'Evidence: ') + a.proof);
+      lines.push(short(a.d) + '　' + notes.join(' · '));
+    });
+    const heading = (p.team ? L('[团队] ', '[Team] ') : '') + p.name + ' · ' + lifeStatus(l) +
+      (p.owner ? ' · ' + p.owner : '');
     if (lines.length)
-      parts[0].push([
-        (p.team ? '[团队] ' : '') + p.name + ' · ' + status[l.s] + (p.owner ? ' · ' + p.owner : ''),
-        lines,
-      ]);
-    if (l.s < 2 && !p.archived)
+      parts[0].push([heading, lines]);
+    // A later closure or archive must not remove an earlier week's action.
+    if (l.s !== 2 && (!p.archived || last(p).d > stop))
       parts[l.s === 1 ? 1 : 2].push([
-        (p.team ? '[团队] ' : '') + p.name + (p.owner ? ' · ' + p.owner : ''),
+        heading,
         [
-          (l.next || l.node || L('待补充', 'To be defined')) +
-            (l.due ? '（' + short(l.due) + '）' : '') +
+          lifeNext(l) +
             (l.d < week
               ? l.s === 1
                 ? L(' · 持续等待', ' · Still waiting')
                 : L(' · 本周未更新', ' · No update this week')
               : ''),
+          [l.node && l.node !== l.next && l.node, lifeSchedule(l), ...lifeDateFlags(l,stop)]
+            .filter(Boolean).join(' · '),
         ],
       ]);
   }
@@ -986,6 +1096,7 @@ function finish(msg) {
 }
 function projectForm(p, req, copy) {
   if (p && roleOf(p) < 3) return tell('没有编辑任务的权限');
+  if (p && (p.archived || last(p).s === 2)) return detail(p.id);
   if (copy && (!admin() || copy.team)) return;
   const src = p || copy,
     teamFixed = !!(copy || p?.team);
@@ -1001,11 +1112,9 @@ function projectForm(p, req, copy) {
     `<div class="fields">
  ${teamType(p, copy, req)}
  ${input('name', L('任务名称', 'Task'), src?.name || req?.name, L('required autofocus maxlength="90" placeholder="例如，售后知识库"', 'required autofocus maxlength="90" placeholder="e.g. Support knowledge base"'))}
- ${input('owner', L('负责人', 'Owner'), src?.owner, L('maxlength="65" placeholder="填写姓名或部门"', 'maxlength="65" placeholder="Name or team"'))}
- ${input('node', L('当前交付节点', 'Current milestone'), r.node, L('maxlength="80" placeholder="例如，首轮业务验收"', 'maxlength="80" placeholder="e.g. First acceptance review"'))}
- <div class="two">${input('start', L('计划开始', 'Start date'), r.start, 'type="date" required') + input('due', L('节点日期', 'Due date'), r.due, 'type="date"')}</div>
- ${input('next', L('下一步', 'Next action'), r.next, L('placeholder="谁将完成什么"', 'placeholder="Who will do what?"'))}
- ${area('goal', L('需求与验收标准', 'Scope and acceptance criteria'), src?.goal || [req?.source, req?.notes].filter(Boolean).join(' · '), L('placeholder="目标、范围、通过标准"', 'placeholder="What is the goal and how will you verify it?"'))}
+ ${input('owner', L('负责人', 'Owner'), src?.owner, (!p || p.owner ? 'required ' : '') + L('maxlength="65" placeholder="填写姓名或部门"', 'maxlength="65" placeholder="Name or team"'))}
+ ${lifeProjectFields(p,r)}
+ ${area('goal', L('需求与验收标准', 'Scope and acceptance criteria'), src?.goal || [req?.source, req?.notes].filter(Boolean).join(' · '), (!p || p.goal ? 'required ' : '') + L('maxlength="16000" placeholder="交付什么，如何验收？"', 'maxlength="16000" placeholder="How will you verify the deliverables?"'))}
  <details ${p ? 'open' : ''}><summary id="metaTitle">${teamFixed ? '任务标识' : L('代码、文件与任务标识', 'Repositories, files and task icon')}</summary><div class="fields">
  ${teamFixed ? '' : area('links', L('本地路径、内网链接或仓库地址，每行一项', 'Local paths, intranet or repository links, one per line'), p?.links)}${select('c', L('任务标识', 'Icon'), [L('紫 · 知识库', 'Violet · Knowledge'), L('蓝 · 识别', 'Blue · Vision'), L('橙 · 文档', 'Orange · Documents'), L('绿 · 数据', 'Green · Data'), L('紫红 · 服务', 'Purple · Service'), L('粉 · 应用', 'Pink · App'), L('灰 · 开发', 'Slate · Code')], src ? src.c : db.projects.length % 7)}</div></details></div>`,
     submitBtn(
@@ -1015,8 +1124,7 @@ function projectForm(p, req, copy) {
     false,
     async (f) => {
       if (!f.name) throw Error(L('请填写任务名称。', 'Enter a task name.'));
-      if (f.due && f.start > f.due)
-        throw Error(L('节点日期不能早于计划开始。', 'Due date must be on or after the start date.'));
+      const entry = lifeProjectLog(p, f);
       const team = p ? !!p.team : !!(!req && mine() && admin() && (copy || f.kind === 'team'));
       const id = p?.id || recovery.newId(team);
       await mutate((d) => {
@@ -1029,18 +1137,7 @@ function projectForm(p, req, copy) {
           c: +f.c,
         });
         if (team) item.team = true;
-        if (!p || ['start', 'due', 'node', 'next'].some((k) => f[k] !== r[k]))
-          item.logs.push({
-            d: today(),
-            ...(team ? { author: actor, replies: [] } : {}),
-            s: r.s ?? 0,
-            start: f.start,
-            due: f.due,
-            node: f.node,
-            next: f.next,
-            t: '',
-            proof: '',
-          });
+        if (entry) item.logs.push({ ...entry, ...(team ? { author: actor, replies: [] } : {}) });
         if (!p) d.projects.unshift(item);
         if (req)
           Object.assign(
@@ -1061,6 +1158,7 @@ function projectForm(p, req, copy) {
     },
   );
   syncType();
+  bindLifeProject(p);
   recovery.watch(copy ? 'fork' : p ? 'edit' : req ? 'convert' : 'new', (copy || p || req)?.id);
 }
 function askForm(r) {
@@ -1105,20 +1203,30 @@ function askForm(r) {
   recovery.watch('ask',r?.id);
 }
 function detail(id) {
-  const p = pBy(id),
-    l = last(p);
-  const fact = (n, v) =>
-    `<div class="fact"><span>${n}</span><span class="pre">${E(v || L('未填写', 'Not set'))}</span></div>`;
+  const p = pBy(id);
+  if (!p) return tell(L('任务暂时不可用，请刷新后再试。', 'Task unavailable. Please refresh.'));
+  const l = last(p), level = roleOf(p), ended = l.s === 2;
+  const canPlan = !p.archived && level >= 3;
+  const access = !p.team
+    ? L('仅当前账号可见', 'Private to this account')
+    : admin()
+      ? L('唯一管理员', 'Administrator')
+      : L(roles[level], ['No access', 'Read only', 'Contributor', 'Owner', 'Administrator'][level]) +
+        (p.access.via ? ' · ' + p.access.via : '');
+  const update = ended ? L('重新打开', 'Reopen') :
+    l.phase === 'review' && canPlan ? L('项目验收', 'Review delivery') : L('记进展', 'Add update');
   modal(
     L('任务详情', 'Task details'),
     `<div class="row">${orb(p)}<h2 class="title grow">${E(p.name)}</h2>${badge(p)}</div>
- ${mine() ? '<div class="typeLine">' + caption(p) + grey(p.team ? (admin() ? '唯一管理员' : roles[roleOf(p)] + ' · ' + E(p.access.via)) : '仅当前账号可见') + '</div>' : ''}
- <p class="note pre" style="margin:15px 0">${E(p.goal || L('尚未填写需求与验收标准', 'No scope or acceptance criteria yet.'))}</p>
- <div class="tip">${fact(L('负责人', 'Owner'), p.owner || L('未分配', 'Unassigned')) + fact(L('交付节点', 'Milestone'), l.node) + fact(L('计划日期', 'Schedule'), l.start + '  →  ' + (l.due || L('待定', 'TBD'))) + (active(p) ? fact(l.s === 1 ? L('等待协调', 'Input needed') : L('下一步', 'Next action'), l.next) : '')}</div>
+ ${mine() ? '<div class="typeLine">' + caption(p) + grey(access) + '</div>' : ''}
+ ${p.archived ? '<p class="tip">' + (level >= 3 ? L('已归档，取消归档后可继续操作。', 'Unarchive this project to make changes.') : L('已归档', 'Archived')) + '</p>' : ''}
+ ${lifeSummary(p)}
+ <h3 class="section">${L('需求与验收标准', 'Scope and acceptance criteria')}</h3>
+ <p class="note pre">${E(p.goal || L('尚未填写需求与验收标准', 'No scope or acceptance criteria yet.'))}</p>
  ${
    p.team
      ? teamPanel(p)
-     : ` <div class="section apart"><h3>${L('代码与资料', 'Code and files')}</h3>${B('edit:' + id, L('编辑', 'Edit'), 'Pencil', 'quiet')}</div>
+     : ` <div class="section apart"><h3>${L('代码与资料', 'Code and files')}</h3></div>
  ${
    p.links
      .split('\n')
@@ -1134,27 +1242,16 @@ function detail(id) {
  ${canUse(4)?libUI.forProject(id):''}`
  }
  ${taskMaintenance(p)}
- <hr><div class="section apart"><h3>${L('任务时间线', 'Task history')}</h3>${grey(p.logs.length + L(' 条记录', ' entries'))}</div>
- ${p.logs
-   .map(
-     (
-       v,
-       i,
-     ) => `<div class="history"><div class="row"><b>${v.d}</b>${grey(status[v.s])}${p.team ? grey(who(v.author) + (v.restoredFrom ? ' · 恢复自 v' + v.restoredFrom : '')) : ''}${v.t && (!p.team || roleOf(p) >= 3 || (roleOf(p) >= 2 && v.author === actor)) ? B('correct:' + id + ':' + i, L('更正', 'Edit'), '', 'tbtn') : ''}</div><p class="pre">${E(v.t || (i === 0 ? L('任务建立', 'Task created') : L('调整节点计划', 'Schedule updated')))}</p>
- ${v.node ? L('<p class="small">节点 · ', '<p class="small">Milestone · ') + E(v.node) + '　' + E(v.due) + '</p>' : ''}
- ${v.next ? L('<p class="note pre">下一步 · ', '<p class="note pre">Next action · ') + E(v.next) + '</p>' : ''}
- ${v.proof ? L('<p class="note pre">依据 · ', '<p class="note pre">Evidence · ') + E(v.proof) + '</p>' : ''}${replies(p, v, i)}</div>`,
-   )
-   .reverse()
-   .join('')}`,
+ <hr><div class="section apart"><h3>${L('项目时间线', 'Project history')}</h3>${grey(p.logs.length + L(' 条记录', ' entries'))}</div>
+ ${lifeTimeline(p)}`,
     (p.team && admin()
       ? B('share:' + id, L('添加成员', 'Add member'), 'People')
       : !p.team && mine() && admin()
         ? B('fork:' + id, L('建团队副本', 'Team copy'), 'People')
         : '') +
-      (roleOf(p) >= 3 ? B('edit:' + id, L('编辑任务', 'Edit task'), 'Pencil') : '') +
-      (roleOf(p) >= 2
-        ? B('log:' + id, L('记进展', 'Add update'), 'SquarePen', 'btn primary')
+      (canPlan && !ended ? B('edit:' + id, L('资料与排期', 'Edit plan'), 'Pencil') : '') +
+      (!p.archived && level >= (ended ? 3 : 2)
+        ? B('log:' + id, update, ended ? 'ArrowUpRight' : 'SquarePen', 'btn primary')
         : B('close', L('返回', 'Back'))),
     true,
   );
@@ -1176,47 +1273,8 @@ function record(p, state) {
         .join(''),
     );
   }
-  if (roleOf(p) < 2) return detail(p.id);
-  const limited = roleOf(p) === 2;
-  const l = last(p),
-    s = state ?? l.s;
-  modal(
-    L('记录进展', 'Add update'),
-    `<div class="fields"><div class="row">${orb(p)}<b class="clip">${E(p.name)}</b></div>
- ${area('t', L('本次进展', 'Update for the weekly report'), '', L('required autofocus placeholder="完成了什么，结果怎么样？这句话会进入周报。"', 'required autofocus placeholder="What changed and what was the result?"'))}
- <div class="two">${select('s', L('当前状态', 'Status'), status, s) + input('d', L('记录日期', 'Update date'), today(), 'type="date" required min="' + l.d + '" max="' + today() + '"')}</div>
- <div id="plan" class="fields">
- ${input('next', s === 1 ? L('下一步 / 等谁反馈', 'Next action / Waiting for') : L('下一步 / 待协调事项', 'Next action / Input needed'), l.next, L('placeholder="请填写待协调事项或下一步"', 'placeholder="Specify a next action or dependency"'))}
- <details><summary>${L('调整交付节点与日期', 'Adjust milestone and dates')}</summary><div class="fields">${input('node', L('节点', 'Milestone'), l.node)}<div class="two">${input('start', L('开始', 'Start'), l.start, 'type="date"') + input('due', L('截止', 'Due'), l.due, 'type="date"')}</div></div></details></div>
- ${p.team ? '<div class="small">本次进展对任务成员可见，署名为 ' + E(current().name) + '。请勿填写个人文件路径。</div>' : input('proof', L('成果依据（默认不加入周报）', 'Evidence (excluded by default)'), '', L('placeholder="测试记录、文件路径、Git 提交号…"', 'placeholder="Test result, local path or Git commit…"'))}</div>`,
-    submitBtn(L('保存进展', 'Save update')),
-    false,
-    async (f) => {
-      if (p.team) {
-        f.proof = '';
-        f.author = actor;
-        f.replies = [];
-      }
-      if (limited) Object.assign(f, { s: l.s, next: l.next, node: l.node, start: l.start, due: l.due });
-      if (!f.t) throw Error(L('请先写下本次进展。', 'Enter your update.'));
-      if (+f.s === 1 && !f.next)
-        throw Error(L('请注明需谁协调什么事情。', 'Explain what input you need and from whom.'));
-      if (f.due && f.start > f.due)
-        throw Error(L('截止日期不能早于计划开始。', 'Due date cannot precede the start date.'));
-      await mutate((d) =>
-        d.projects.find((a) => a.id === p.id).logs.push({ ...f, s: +f.s, next: +f.s < 2 ? f.next : '' }),
-      );
-      finish(L('进展已保存，周报已更新', 'Update saved and added to report'));
-    },
-  );
-  const toggle = () => ($('plan').style.display = +$('f').elements.s.value >= 2 ? 'none' : 'grid');
-  $('f').elements.s.onchange = toggle;
-  toggle();
-  if (limited) {
-    $('f').elements.s.disabled = true;
-    $('plan').style.display = 'none';
-  }
-  recovery.watch('log',p.id);
+  if (p.archived || roleOf(p) < 2 || (last(p).s === 2 && roleOf(p) < 3)) return detail(p.id);
+  lifeRecordForm(p, state);
 }
 
 function legacy(obj) {
@@ -1492,7 +1550,7 @@ async function handle(value) {
           '',
           true,
         );
-      filter = { all: 'live', wait: '1', due: 'due' }[id];
+      filter = { all: 'live', wait: '1', due: 'due' }[id] || id;
       tab = 1;
       projectMode = 0;
       break;
@@ -1579,13 +1637,27 @@ document.addEventListener('dragleave', (ev) => {
   const col = ev.target.closest('[data-col]');
   if (col && !col.contains(ev.relatedTarget)) col.classList.remove('hovered');
 });
+function lifeDropAction(l, lane) {
+  if (lifeLane(l) === lane) return '';
+  // Closing requires acceptance, even from the board. Every move opens a form.
+  if (l.s === 2) return lane === '0' ? 'reopen' : '';
+  if (lane === 'stopped') return 'stop';
+  if (l.phase === 'review') return lane === '2' ? 'pass' : lane === '0' ? 'reject' : '';
+  if (lane === 'review' || lane === '2') return 'review';
+  return lane === '0' ? 'keep' : lane === '1' ? 'wait' : lane === '3' ? 'pause' : '';
+}
 document.addEventListener('drop', (ev) => {
   const col = ev.target.closest('[data-col]');
   if (!col) return;
   ev.preventDefault();
   col.classList.remove('hovered');
   const p = pBy(ev.dataTransfer.getData('text/plain'));
-  if (p && !p.archived && roleOf(p) >= 3 && last(p).s !== +col.dataset.col) record(p, +col.dataset.col);
+  if (!p || p.archived || roleOf(p) < 3 || !actionAllowed('log:'+p.id)) return;
+  const lane = col.dataset.col, action = lifeDropAction(last(p),lane);
+  if (action) record(p,action);
+  else if (lifeLane(last(p)) !== lane)
+    tell(last(p).s === 2 ? L('请先重新打开项目。','Reopen the project first.') :
+      L('请先完成验收或退回整改。','Accept the delivery or request changes first.'));
 });
 let nBefore = nDays();
 window.addEventListener('resize', () => {
@@ -1632,20 +1704,20 @@ function owner(p, full = true) {
 }
 function meeting() {
   const data = sorted().filter((p) => !meetingIDs || meetingIDs.includes(p.id)),
-    past = (p) => !!last(p).due && last(p).due < today(),
-    risk = (p) => past(p) || last(p).s === 1,
+    past = (p) => taskMatches(p,'lateProject'),
+    risk = (p) => last(p).s === 1 || taskMatches(p,'checkIn') || lifeDateFlags(last(p)).length,
     attention = data.filter(risk);
   const rows = onlyRisk ? attention : data;
   const row = (p) => {
     const a = last(p),
       result = [...p.logs].reverse().find((x) => x.t);
-    return `<div class="meetrow"><div class="row">${orb(p)}<b class="pre">${E(p.name)}</b></div><div>${owner(p)}</div><div>${past(p) ? tag(L('逾期', 'Overdue'), 'var(--red)') : badge(p)}</div><div class="pre">${E(a.node || L('待定', 'TBD'))}<div class="due ${past(p) ? 'urgent' : ''}">${short(a.due)}</div></div><div class="pre sub">${E(result?.t || '—')}</div><div class="pre">${E(a.next || '—')}</div></div>`;
+    return `<div class="meetrow"><div class="row">${orb(p)}<b class="pre">${E(p.name)}</b></div><div>${owner(p)}</div><div>${badge(p)}</div><div class="pre">${E(a.node || L('待定', 'TBD'))}${lifeTaskDates(a)}</div><div class="pre sub">${E(result?.t || '—')}</div><div class="pre">${E(lifeNext(a))}</div></div>`;
   };
   return `<div class="brief">
  <div class="apart meethead"><div class="row">${logo}<b>Orbit</b><span class="vline"></span><span class="sub">${mine() ? L('项目进度', 'Project review') : L('演示空间仅含虚构数据', 'Demo workspace · Sample data')}</span></div><div class="row tools">${langButton()}${B('print', L('导出 PDF', 'Print / PDF'), 'Printer')}${B('exit', L('退出演示', 'Exit'), 'X', 'btn primary')}</div></div>
  <div class="apart wrap meetTitle"><div><div class="smcap">AI OPERATIONS　 /　 Q${Math.floor(date(today()).getMonth() / 3) + 1}</div><h1>${L('项目例会', 'Portfolio review')}</h1></div><span class="sub">${today()}</span></div>
- <section class="briefing"><div class="leadnum"><span>${L('进行中项目', 'Active projects')}</span><strong>${data.length}</strong></div><div class="leadnum"><span>${L('待协调', 'Needs input')}</span><strong>${data.filter((p) => last(p).s === 1).length}</strong></div><div class="leadnum"><span>${L('逾期项目', 'Overdue')}</span><strong>${data.filter(past).length}</strong></div>
- <div class="points grow"><b>${L('需决策与协调', 'Decisions and support')}</b>${attention.map((x) => `<p class="pre">${E(x.name)}　·　${E(last(x).next || last(x).node || L('待补充', 'To be defined'))}</p>`).join('') || L('<p>暂无待协调事项</p>', '<p>No outstanding requests</p>')}</div></section>
+ <section class="briefing"><div class="leadnum"><span>${L('未结束项目', 'Open projects')}</span><strong>${data.length}</strong></div><div class="leadnum"><span>${L('待协调', 'Needs input')}</span><strong>${data.filter((p) => last(p).s === 1).length}</strong></div><div class="leadnum"><span>${L('项目超期', 'Past target end')}</span><strong>${data.filter(past).length}</strong></div>
+ <div class="points grow"><b>${L('需决策与协调', 'Decisions and support')}</b>${attention.map((x) => `<p class="pre">${E([x.name,...lifeDateFlags(last(x)),lifeNext(last(x))].join(' · '))}</p>`).join('') || L('<p>暂无待协调事项</p>', '<p>No outstanding requests</p>')}</div></section>
  <div class="apart meetingtop" style="margin-bottom:14px"><h2>${L('项目排期', 'Roadmap')}</h2><div class="tools row">${ongoing().length ? B('choose', L('选择项目', 'Select projects'), 'Layers', 'quiet') : ''}${seg([L('全部项目', 'All projects'), L('只看风险', 'Risks only')], onlyRisk ? 1 : 0, 'risk')}</div></div>
  <div class="panel listwrap"><div class="meetrow labels"><span>${L('项目名称', 'Project')}</span><span>${L('负责人', 'Owner')}</span><span>${L('状态', 'Status')}</span><span>${L('交付节点', 'Milestone')}</span><span>${L('上次进展', 'Latest update')}</span><span>${L('下一步与决策', 'Next action or decision')}</span></div>
  ${rows.map(row).join('') || empty(onlyRisk ? L('没有已登记的风险', 'No risks recorded') : L('暂无项目', 'No projects'))}</div></div>`;
@@ -1659,8 +1731,8 @@ function selectProjects() {
     L('选择参会项目', 'Select projects to present'),
     '<p class="note">' +
       L(
-        '仅显示所选的进行中项目。请先核对进展和下一步文字，再共享屏幕。',
-        'Only selected active projects will appear. Check updates and next actions before sharing your screen.',
+        '仅显示所选的未结束项目，含暂停待复查项目。请在共享屏幕前核对内容。',
+        'Only selected open projects, including paused projects, will appear. Check the content before sharing your screen.',
       ) +
       '</p>' +
       sorted()
@@ -1929,17 +2001,16 @@ async function revert(file) {
 function correct(id, i) {
   const p = pBy(id),
     log = p.logs[i];
+  const changeNext = roleOf(p) >= 3 && log.s !== 2 && !log.action && !log.phase && !log.end;
   if (p.team && (roleOf(p) < 2 || (roleOf(p) === 2 && log.author !== actor))) return;
   modal(
     L('更正进展', 'Edit update'),
-    `<div class="fields">${area('t', L('本次进展', 'Update'), log.t, 'required autofocus') + (roleOf(p) === 2 ? '' : input('next', L('下一步', 'Next action'), log.next)) + (p.team ? '' : input('proof', L('成果依据', 'Evidence'), log.proof))}</div>`,
+    `<div class="fields">${area('t', L('本次进展', 'Update'), log.t, 'required autofocus') + (changeNext ? input('next', L('下一步', 'Next action'), log.next) : '') + (p.team ? '' : input('proof', L('成果依据', 'Evidence'), log.proof))}</div>`,
     submitBtn(L('保存更正', 'Save changes'), 'detail:' + id),
     false,
     async (f) => {
-      if (p.team) {
-        f.proof = '';
-        if (roleOf(p) === 2) f.next = log.next;
-      }
+      if (p.team) f.proof = '';
+      if (!changeNext) f.next = log.next;
       if (!f.t || (log.s === 1 && !f.next))
         throw Error(L('请补全结果和待协调事项。', 'Include the result and dependency.'));
       await mutate((d) => Object.assign(d.projects.find((a) => a.id === id).logs[i], f));
@@ -2028,7 +2099,7 @@ const scopeLabels = [L('全部', 'All'), L('个人任务', 'Personal'), L('团�
 const who = (id) => employee(teamState, id)?.name || '—';
 const scoped = (includeArchived = false) => db.projects.filter(p =>
   (includeArchived || !p.archived) && (!mine() || !scope || (scope === 2 ? !!p.team : !p.team)));
-const writable = () => scoped().filter((p) => roleOf(p) >= 2);
+const writable = () => ongoing().filter((p) => roleOf(p) >= 2);
 const typeLabel = (p) => (p.team ? scopeLabels[2] : scopeLabels[1]);
 const teamTag = (p) =>
   mine() && p.team ? '<span class="teamMark" title="团队任务">' + I('People', 13) + '</span>' : '';
@@ -2270,6 +2341,11 @@ async function teamHistory(p, rev) {
   }
   for (const [key, label] of Object.entries({
     node: '交付节点',
+    end: '项目计划结束日',
+    follow: '下次跟进日',
+    actual: '实际结束日',
+    dependency: '等待事项',
+    reviewer: '验收人',
     start: '开始日期',
     due: '截止日期',
     next: '下一步',
@@ -2277,8 +2353,8 @@ async function teamHistory(p, rev) {
   })) {
     diff(
       label,
-      key === 's' ? status[last(p).s] : last(p)[key],
-      key === 's' ? status[last(old).s] : last(old)[key],
+      key === 's' ? lifeStatus(last(p)) : last(p)[key] || '',
+      key === 's' ? lifeStatus(last(old)) : last(old)[key] || '',
     );
   }
   old.logs.forEach((l, i) => {
@@ -2587,7 +2663,8 @@ function cleanImported(doc) {
       links,
       owner,
       goal,
-      logs: logs.map(({ d, s, t, node, next, start, due, proof, sourceTask }) => ({
+      logs: logs.map(({ d, s, t, node, next, start, due, proof, sourceTask, ...rest }) => ({
+        ...lifeFields(rest),
         ...(typeof sourceTask === 'string' && /^[a-f0-9]{32}$/.test(sourceTask) ? { sourceTask } : {}),
         d,
         s,

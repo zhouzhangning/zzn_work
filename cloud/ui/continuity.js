@@ -107,12 +107,19 @@ function createFormRecovery() {
       $('projectKind').value = saved.fields.kind;
       syncType();
     }
+    if (op === 'log' && form.lifeChoose && saved.fields.lifeAction) {
+      form.lifeChoose(saved.fields.lifeAction);
+    }
+    const switchedAction = op === 'log' && saved.fields.lifeAction !== initial.lifeAction;
     for (const [name,value] of Object.entries(saved.fields)) {
       const input = form.elements.namedItem(name);
-      if (input && !input.disabled && (initial[name] !== value || name === 'kind')) input.value = value;
+      // A restored draft must not confirm a closure or a scheduling risk.
+      if (!input || input.type === 'checkbox' || name === 'lifeAction') continue;
+      if ((!input.disabled || name === 'reason') && (initial[name] !== value || name === 'kind' ||
+          (switchedAction && input.closest('#lifeSelected')))) input.value = value;
     }
     if ($('projectKind')) syncType();
-    if ($('plan')) form.elements.s.onchange();
+    form.lifeRefresh?.();
     for (const k of ['created','team','request','payload']) entry[k] = saved[k];
     remember();
     $('error').textContent = L('草稿已恢复。请核对最新内容和时间线后再保存。','Draft restored. Review the current history before saving.');

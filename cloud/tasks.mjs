@@ -1,5 +1,5 @@
 import { Problem, requireThat } from './team.mjs';
-import { validateWorkspace } from './validate.mjs';
+import { scheduleFields, validateWorkspace } from './validate.mjs';
 import { normalizeDevRule } from './dev-rules.mjs';
 
 const utf8 = new TextEncoder();
@@ -389,10 +389,13 @@ export class TaskStore {
     requireThat(!doc.projects.some((p) => p.logs.some((entry) => entry.sourceTask === task.id)),
       409, '该任务已在项目中记录过进展。');
     const project = doc.projects.find((p) => p.id === task.projectId);
-    const { s, node, next, start, due, d } = project.logs.at(-1);
+    const prior = project.logs.at(-1);
+    const { s, node, next, start, due, d } = prior;
     const day = new Date(Date.parse(event.at) + 8 * 3600000).toISOString().slice(0, 10);
     requireThat(day >= d, 409, '项目最后一条进展为未来日期，请核对日期。');
-    project.logs.push({ d: day, s, start, due, next, node, t: event.summary, proof: '', sourceTask: task.id });
+    const entry = { d: day, s, start, due, next, node, t: event.summary, proof: '', sourceTask: task.id };
+    for (const key of scheduleFields) if (prior[key]) entry[key] = prior[key];
+    project.logs.push(entry);
     validateWorkspace(doc);
     const bytes = utf8.encode(JSON.stringify(doc));
     requireThat(bytes.length <= this.maxSize, 413, '项目数据超出容量，尚未记录进展。');

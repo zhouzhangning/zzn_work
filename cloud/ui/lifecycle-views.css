@@ -1,0 +1,191 @@
+.lifeFocus,
+.lifeDates,
+.lifeRowDates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.lifeFocus {
+  gap: 7px;
+  margin: -6px 0 17px;
+}
+.lifeChip {
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 8px;
+  min-height: 30px;
+  padding: 3px 10px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.lifeChip:hover {
+  background: var(--wash);
+}
+.lifeChip b {
+  color: var(--accent);
+}
+.lifeChip.review b {
+  color: var(--green);
+}
+.lifeChip.overdue b,
+.lifeDate.late {
+  color: color-mix(in srgb, var(--red) 76%, var(--text));
+}
+.lifeWarning,
+.lifeDate.missing,
+.lifeDate.dueNow,
+.lifeChip.risk b,
+.lifeChip.missing b {
+  color: color-mix(in srgb, var(--gold) 72%, var(--text));
+}
+.lifeDates,
+.lifeRowDates {
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.5;
+  text-align: left;
+  min-width: 0;
+}
+.lifeDate {
+  overflow-wrap: anywhere;
+}
+.lifeDate b {
+  font-weight: 560;
+}
+.chart .pname,
+.chart .lifeRow {
+  height: 72px;
+}
+.chart .lifeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 30px 1fr;
+  padding-block: 6px 4px;
+  gap: 2px;
+}
+.lifeBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.lifeRowDates {
+  justify-content: flex-start;
+  padding-inline: 9px;
+  white-space: normal;
+  gap: 1px 12px;
+}
+.lifeRowDates:hover {
+  background: var(--wash);
+}
+.lifeRowDates:focus-visible {
+  outline-offset: -2px;
+}
+.lifeTodo .due {
+  white-space: normal;
+  max-width: 33%;
+  text-align: right;
+}
+.lifeTodo .lifeDates {
+  margin-top: 1px;
+}
+.lifeName {
+  min-width: 0;
+  display: grid;
+}
+.lifeResult {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.lifeCard .small > .clip {
+  display: block;
+  margin-bottom: 5px;
+}
+.lifeCard .lifeDates {
+  display: grid;
+}
+.meetrow .lifeDates {
+  font-size: 0.9em;
+  margin-top: 4px;
+}
+@media (min-width: 761px) {
+  .tableitem.lifeTask:not(.reqs) {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.8fr) minmax(87px, 0.65fr) minmax(
+        0,
+        1.35fr
+      ) minmax(145px, 1.05fr);
+  }
+  .lifeTask .lifeDates {
+    display: grid;
+  }
+}
+@media (min-width: 761px) and (max-width: 1160px) {
+  .chart .pname,
+  .chart .lifeRow {
+    height: 86px;
+  }
+  .tableitem.lifeTask {
+    gap: 9px;
+  }
+  .lifeBoard {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .chart .pname,
+  .chart .lifeRow {
+    height: 104px;
+  }
+  .chart .pname {
+    align-items: flex-start;
+    justify-content: center;
+    flex-direction: column;
+  }
+  .chart .pname > .row {
+    flex: none;
+    width: 100%;
+  }
+  .chart .pname > .hideM:last-child {
+    display: inline-flex !important;
+  }
+  .lifeRowDates {
+    font-size: 11px;
+    gap: 1px 9px;
+  }
+  .tableitem.lifeTask:not(.reqs) > span.lifeDates {
+    display: flex;
+    grid-column: 1/-1;
+    grid-row: 4;
+    font-size: 12px;
+  }
+  .lifeTask > .tag {
+    grid-column: 1/-1;
+  }
+  .lifeTask .lifeResult {
+    text-align: left;
+  }
+  .lifeBoard .column {
+    min-height: auto;
+  }
+  .lifeBoard .column:not(:has(.lifeCard)) {
+    display: none;
+  }
+  .lifeTodo {
+    gap: 8px;
+  }
+  .lifeTodo .lifeDates {
+    font-size: 11px;
+  }
+}
+@media print {
+  .meetrow .lifeDates {
+    display: block;
+  }
+  .meetrow .lifeDate,
+  .meetrow .lifeWarning {
+    display: block;
+  }
+}

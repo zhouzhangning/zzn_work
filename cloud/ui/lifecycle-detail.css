@@ -1,0 +1,103 @@
+.ld-plan {
+  min-width: 0;
+  margin-block: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ld-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.ld-row > span,
+.ld-start,
+.ld-hint,
+.ld-next > span,
+.ld-history .note span {
+  font-size: 12px;
+  color: var(--sub);
+}
+.ld-start {
+  margin: 3px 0 10px;
+}
+.ld-plan details {
+  margin-bottom: 10px;
+  padding-top: 8px;
+}
+.ld-plan summary {
+  font-size: 12px;
+}
+.ld-step {
+  --ld-color: var(--accent);
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 9px;
+  padding-bottom: 12px;
+}
+.ld-step:has(+ .ld-step)::before {
+  content: "";
+  position: absolute;
+  inset: 22px auto 0 10px;
+  border-left: 1px solid var(--line);
+}
+.ld-step:last-child {
+  padding-bottom: 0;
+}
+.ld-current { --ld-color: var(--blue); }
+.ld-wait { --ld-color: var(--gold); }
+.ld-done { --ld-color: var(--green); }
+.ld-late { --ld-color: var(--red); }
+.ld-dot {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--ld-color);
+  background: color-mix(in srgb, var(--ld-color) 11%, var(--bg));
+}
+.ld-step time {
+  font-weight: 600;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ld-step strong {
+  display: block;
+  margin-top: 2px;
+  font-weight: 600;
+}
+.ld-late .ld-hint,
+.ld-late time,
+.ld-wait time {
+  color: color-mix(in srgb, var(--ld-color) 72%, var(--text));
+}
+.ld-next {
+  display: grid;
+  gap: 3px;
+  background: var(--wash);
+  padding: 9px 11px;
+  border-radius: 8px;
+}
+.ld-next > div + span {
+  margin-top: 5px;
+}
+.ld-history .row {
+  gap: 3px 8px;
+}
+.ld-history p.note {
+  margin: 2px 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+@media (max-width: 480px) {
+  .ld-plan { padding: 11px; }
+  .ld-step { padding-bottom: 10px; }
+}

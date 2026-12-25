@@ -1,0 +1,179 @@
+/* Scope layout changes to the project editor, including shared mobile forms. */
+dialog.lifeDialog {
+  width: min(940px, 96vw);
+}
+dialog.lifeProject {
+  width: min(650px, 96vw);
+}
+.lifeEditor {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.6fr);
+  gap: 24px;
+  align-items: start;
+}
+.lifeInfo,
+.lifeEntry,
+.lifeLead > *,
+.lifePair > * {
+  min-width: 0;
+}
+.lifeInfo > .row {
+  flex-wrap: wrap;
+}
+.lifeInfo h2 {
+  overflow-wrap: anywhere;
+}
+.lifeMissingPlan {
+  color: var(--sub);
+  margin: 10px 0;
+  font-size: 13px;
+}
+.lifeMissingPlan small {
+  display: block;
+  margin-top: 5px;
+  color: var(--sub);
+}
+.lifeProposed {
+  border-radius: 9px;
+  background: var(--active);
+  color: var(--accent);
+  padding: 10px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.lifeInfo details:not(.ld-plan details) {
+  margin-top: 12px;
+}
+.lifeLead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 154px;
+  gap: 14px;
+  align-items: start;
+}
+.lifeLead textarea {
+  min-height: 78px;
+}
+.lifeChoices {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.lifeChoices .btn {
+  white-space: normal;
+  height: auto;
+  min-height: 39px;
+  padding: 6px;
+  line-height: 1.4;
+}
+.lifeChoices [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--active);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.lifeStop {
+  margin-top: 13px;
+  color: var(--sub);
+}
+.lifeStop[aria-pressed='true'],
+.lifeStop:hover {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 8%, var(--bg));
+}
+.lifeCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  line-height: 1.6;
+  color: var(--text);
+}
+.lifeCheck input {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  margin: 2px 0 0;
+}
+.lifeRisk {
+  background: color-mix(in srgb, var(--gold) 12%, var(--bg));
+  border-radius: 9px;
+  padding: 12px;
+}
+.lifePlanNote .small {
+  margin-top: 4px;
+}
+.lifeDialog .dfoot button[type='submit'] {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+  padding-block: 7px;
+}
+.lifeDialog #error {
+  scroll-margin-block: 100px;
+}
+.lifeDialog #lifePreview {
+  color: var(--sub);
+  line-height: 1.65;
+}
+.lifeEntry .fields {
+  gap: 13px;
+}
+.lifeEntry input,
+.lifeProject input {
+  max-width: 100%;
+}
+@media (max-width: 790px) {
+  .lifeEditor {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  dialog.lifeDialog {
+    width: min(600px, 97vw);
+  }
+  .lifeInfo .ld-plan {
+    margin: 9px 0;
+    padding: 10px 12px;
+  }
+  .lifeInfo .ld-step {
+    padding-bottom: 7px;
+  }
+  .lifeInfo .lifeStop {
+    margin-top: 6px;
+  }
+  .lifeEntry {
+    gap: 12px;
+  }
+}
+@media (max-width: 540px) {
+  .lifeDialog .db,
+  .lifeProject .db {
+    padding: 15px;
+  }
+  .lifeDialog .dtop,
+  .lifeDialog .dfoot,
+  .lifeProject .dtop,
+  .lifeProject .dfoot {
+    padding: 12px 15px;
+  }
+  .lifeLead,
+  .two.lifePair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+  .lifeChoices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lifeChoices .btn {
+    min-height: 44px;
+  }
+  .lifeDialog input:not([type='checkbox']),
+  .lifeProject input:not([type='checkbox']),
+  .lifeDialog textarea,
+  .lifeProject textarea {
+    font-size: 16px;
+  }
+}

@@ -22,6 +22,107 @@ function index(n, max) { check(Number.isInteger(n) && n >= 0 && n <= max); }
 function array(value) { check(Array.isArray(value)); return value; }
 function unique(set, value) { check(!set.has(value)); set.add(value); }
 
+// The new fields extend v2. A note, a restore, or a published legacy card
+// carries the current schedule, never the event that produced it.
+export const scheduleFields = ['phase', 'end', 'follow', 'actual', 'reviewer', 'dependency'];
+export const eventFields = ['action', 'nodeDone', 'reason'];
+const lifecycleFields = [...scheduleFields, ...eventFields];
+const milestoneFields = ['node', 'start', 'due'];
+const snapshotFields = ['s', ...milestoneFields, ...scheduleFields];
+export function hasLifecycle(entry) {
+  return lifecycleFields.some((key) => entry[key]);
+}
+
+function validateLifecycle(p, l, prior) {
+  for (const key of lifecycleFields) {
+    if (key in l) check(text(l[key]).length <= 4096);
+  }
+  for (const key of ['end', 'follow', 'actual', 'nodeDone']) if (l[key]) date(l[key]);
+  const { action, phase = '', d, s, start, due, end, follow, actual, nodeDone } = l;
+  check(!phase || (phase === 'review' && s === 0) || (phase === 'stopped' && s === 2));
+  check(!actual || (s === 2 && actual <= d));
+  check(!nodeDone || action === 'review' || action === 'advance');
+  if (!action) {
+    // Legacy timelines have no actions. After the first managed schedule,
+    // plain notes must not erase a deadline or bypass acceptance.
+    if (prior && hasLifecycle(prior) && !(p.team && l.restoredFrom)) {
+      for (const key of snapshotFields) check((l[key] ?? '') === (prior[key] ?? ''));
+    }
+    return;
+  }
+  const first = p.logs[0].start;
+  check(!start || !due || due >= start || (prior?.due === due && prior.start === start));
+  check(!first || !end || end >= first);
+  if (follow && ['create', 'advance', 'delay', 'reopen', 'reject'].includes(action))
+    check(follow >= start && follow <= due);
+  if (action === 'create') {
+    check(!prior && s === 0 && !phase && start && due && end);
+    for (const value of [p.owner, p.goal, l.node, l.next]) required(value);
+    return;
+  }
+  check(prior);
+  // A plan edit can fill in an old project's missing milestone, but may
+  // not replace a commitment without a completion or rescheduling event.
+  if (action === 'plan' || action === 'keep') {
+    for (const key of milestoneFields) if (prior[key]) check(l[key] === prior[key]);
+  }
+  if (action === 'plan') {
+    check(s === prior.s && s !== 2);
+    for (const key of scheduleFields)
+      if (key !== 'end') check((l[key] || '') === (prior[key] || ''));
+    if (prior.end && end !== prior.end) {
+      check(end);
+      required(l.reason);
+    }
+    return;
+  }
+  required(l.t);
+  if (s !== 2) required(l.next);
+  if (follow) check(follow >= d);
+  if (prior.s === 2) check(action === 'reopen');
+  if (prior.phase === 'review') check(['pass', 'reject', 'chase', 'stop'].includes(action));
+  if (prior.end && action !== 'reopen') check(end === prior.end);
+  if (action === 'pass' || action === 'stop') {
+    check(s === 2 && actual && actual >= prior.d);
+    check(!start && !due && !l.node && !l.next && !follow && !l.dependency);
+    if (action === 'pass') {
+      check(prior.phase === 'review' && !phase);
+      required(l.reviewer);
+    } else check(phase === 'stopped');
+    return;
+  }
+  if (action === 'wait' || action === 'pause' || action === 'chase') {
+    check(l.node === prior.node && start === prior.start && due === prior.due && follow >= d);
+    if (action === 'chase') {
+      check(prior.phase === 'review' && phase === 'review');
+      required(l.reviewer);
+    } else {
+      check(s === (action === 'wait' ? 1 : 3));
+      if (action === 'wait') required(l.dependency);
+    }
+    return;
+  }
+  check(s === 0 && phase === (action === 'review' ? 'review' : ''));
+  if (action === 'keep') {
+    required(l.node);
+    check(due && (!start || due >= start));
+    return;
+  }
+  check(due >= d);
+  if (action === 'delay') {
+    check(l.node === prior.node && start === prior.start && prior.due && due > prior.due);
+    required(l.reason);
+    return;
+  }
+  check(start === d);
+  required(l.node);
+  if (action === 'advance' || action === 'review') {
+    check(nodeDone && nodeDone <= d && nodeDone >= (prior.start || first || ''));
+    if (action === 'review') required(l.reviewer);
+  } else if (action === 'reject') check(prior.phase === 'review');
+  else check(action === 'reopen' && prior.s === 2 && end >= d);
+}
+
 export function validateWorkspace(doc) {
   check(doc.version === 2);
   const ids = new Set();
@@ -38,15 +139,18 @@ export function validateWorkspace(doc) {
     if ('archived' in p) check(typeof p.archived === 'boolean');
     if ('owner' in p) text(p.owner);
     check(array(p.logs).length > 0);
-    let previous = '';
+    let previous;
     for (const entry of p.logs) {
       date(entry.d);
-      check(entry.d >= previous);
-      previous = entry.d;
+      check(!previous || entry.d >= previous.d);
       index(entry.s, 3);
       for (const field of ['t', 'next', 'node', 'proof']) text(entry[field]);
       for (const field of ['start', 'due']) if (entry[field] !== '') date(entry[field]);
+      validateLifecycle(p, entry, previous);
+      previous = entry;
     }
+    // Already archived v2 data may predate completion tracking.
+    if (p.archived && p.logs.some(hasLifecycle)) check(previous.s === 2);
   }
   const projects = new Set(ids);
   for (const r of array(doc.requests)) {

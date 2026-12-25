@@ -1,5 +1,5 @@
 import { capped, expired, rightsOf } from './permissions.mjs';
-import { validateWorkspace } from './validate.mjs';
+import { eventFields, hasLifecycle, scheduleFields, validateWorkspace } from './validate.mjs';
 
 export const OWNER = 'u0',
   ROOT = 'all';
@@ -65,7 +65,7 @@ const str = (v, max) => {
   return a;
 };
 const dateNow = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-function plan(l) {
+function plan(l, withEvent = false) {
   requireThat(l && typeof l === 'object');
   const a = {
     s: l.s,
@@ -74,6 +74,12 @@ function plan(l) {
     next: text(l.next),
     node: text(l.node, 200),
   };
+  for (const key of withEvent ? [...scheduleFields, ...eventFields] : scheduleFields) {
+    if (key in l) {
+      const value = text(l[key]);
+      if (value) a[key] = value;
+    }
+  }
   requireThat(!a.start || !a.due || a.due >= a.start);
   requireThat(a.s !== 1 || a.next);
   return a;
@@ -102,7 +108,7 @@ export function changeProject(s, uid, op, old, snapshot = null) {
       id: pid,
       links: '',
       team: true,
-      logs: [entry(op.log, uid, '', plan(op.log))],
+      logs: [entry(op.log, uid, '', plan(op.log, true))],
     };
   } else {
     requireThat(old && level >= 2, 403, '你没有此项目的写入权限。');
@@ -113,13 +119,17 @@ export function changeProject(s, uid, op, old, snapshot = null) {
       requireThat(l?.t && l.id === op.entryId, 409);
       l.replies.push({ u: uid, body: str(op.body, 500), at: Date.now() });
     } else if (kind === 'log') {
-      const details = level >= 3 ? plan(op.log) : plan(prior);
-      if (rev !== old.rev && level >= 3)
-        requireThat(
-          Object.keys(details).every((k) => details[k] === prior[k]),
-          409,
-          '进度已变更，请刷新再提交。',
-        );
+      // A collaborator's note always follows the latest schedule. A transition
+      // describes one particular version, even when its dates are unchanged.
+      requireThat(!old.archived && (level >= 3 || prior.s !== 2), 409, '项目已结束或归档，请刷新后核对。');
+      const current = plan(prior);
+      const details = level >= 3 ? plan(op.log, true) : current;
+      if (level >= 3) {
+        const unchanged = !details.action && JSON.stringify(details) === JSON.stringify(current);
+        if (rev !== old.rev) requireThat(unchanged, 409, '进度已变更，请刷新再提交。');
+        if (hasLifecycle(prior) && !details.action)
+          requireThat(unchanged, 422, '更改排期或状态时请选择对应的进展操作。');
+      }
       project.logs.push(entry(op.log, uid, str(op.log.t, 16000), details, prior));
     } else {
       requireThat(rev === old.rev, 409, '另一位成员已更新，请刷新后再修改。');
@@ -147,10 +157,16 @@ export function changeProject(s, uid, op, old, snapshot = null) {
         const restored = entry({ d }, uid, '', plan(snapshot.logs.at(-1)), prior);
         restored.restoredFrom = op.source;
         project.logs.push(restored);
+        if (restored.s !== 2) delete project.archived;
       } else if (kind === 'edit') {
         requireThat(level >= 3, 403);
         Object.assign(project, baseInfo(op.info));
-        if (op.log) project.logs.push(entry(op.log, uid, '', plan({ ...op.log, s: prior.s }), prior));
+        if (op.log) {
+          const details = plan({ ...plan(prior), ...op.log, s: prior.s }, true);
+          requireThat(!details.action || details.action === 'plan');
+          if (!details.action && hasLifecycle(prior)) details.action = 'plan';
+          project.logs.push(entry(op.log, uid, '', details, prior));
+        }
       } else if (kind === 'correct') {
         requireThat(l?.t && l.id === op.entryId && Number.isInteger(index), 409);
         requireThat(level >= 3 || l.author === uid, 403);
