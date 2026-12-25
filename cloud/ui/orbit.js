@@ -44,6 +44,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
 const icons = {
+  Folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z"/>',
   ChevronDown: '<path d="m6 9 6 6 6-6"/>',
   Box: '<path d="M21 8v8a2 2 0 0 1-1 1.73l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.73l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8ZM3.3 7 12 12l8.7-5M12 22V12"/>',
   Bug: '<path d="m8 2 2 2m6-2-2 2M9 7V6a3 3 0 0 1 6 0v1M6 10 3 7m3 7H2m4 3-3 3m15-10 3-3m-3 7h4m-4 3 3 3m-9-7v8"/><rect x="6" y="7" width="12" height="14" rx="6"/>',
@@ -245,7 +246,7 @@ function actionAllowed(action) {
   if(['review','detail','scope','feed','todo','metric','locate','risk'].includes(op))return canUse(1);
   if(op==='convert')return canUse(1,2)&&canUse(2,2)&&quick;
   if(op==='ask')return canUse(2,id?1:2)&&(!!id||quick);
-  if(op==='rule')return canUse(8,['new','settings','save','delete','cancel'].includes(id)?2:1);
+  if(op==='rule')return canUse(8,['pick','open','reload','toggle','expand','collapse','copy'].includes(id)?1:2);
   if(op==='task'){
     if(id.startsWith('rules'))return canUse(8,id==='rulesExport'?1:2)&&(id!=='rulesExport'||extra(0));
     return ['export','part'].includes(id) && canUse(7) && extra(0);

@@ -11,14 +11,15 @@ function createDevRules({ request, picker, note, fact, button, sameRequest, save
     picker('drAgent', L('工具', 'Assistant'), Object.entries(agents), r.agent) +
     picker('drDomain', L('领域技能', 'Domain skill'), [['', L('无', 'None')], ...optionList(domains)], r.domain)
   }</div>${doc && book.templates(doc).length ? picker('drTemplate', '', [
-    ['', L('从分类带入正文…', 'Insert a category…')], ...book.templates(doc).map(item => [item.id, item.name])
-  ], '', 'aria-label="' + L('从分类带入正文','Insert a category') + '"') : ''}
+    ['', L('从守则带入正文…', 'Insert a rule…')], ...book.templates(doc).map(item => [item.id, item.name])
+  ], '', 'aria-label="' + L('从守则带入正文','Insert a rule') + '"') : ''}
   ${area('drNote', L('补充约定（可选）', 'Additional instructions (optional)'), r.note,
     'maxlength="1200" placeholder="' + L('例如，保持现有布局。不要填写路径和密钥。', 'Keep the existing layout. Omit secrets and paths.') + '"')}`;
   function insert(ev, doc) {
     if (ev.target.name !== 'drTemplate' || !ev.target.value) return;
     const item = book.templates(doc).find(row => row.id === ev.target.value);
     ev.target.value = '';
+    if (!item) return;
     const field = $('f').elements.drNote;
     if (item.text.length > field.maxLength) return tell(L('超过 1200 字，请在守则页直接复制。','Over 1,200 characters. Copy from AI rules instead.'));
     if (field.value.trim() && !confirm(L('用这份正文替换补充约定？','Replace additional instructions?'))) return;
@@ -134,7 +135,7 @@ function createDevRules({ request, picker, note, fact, button, sameRequest, save
   }
 
   function backups() {
-    return `<div class="tip"><b>${title}</b>${note(L('包括分类正文、个人默认和任务约定。','Includes categories, personal defaults and task rules.'))}
+    return `<div class="tip"><b>${title}</b>${note(L('包括分类目录、守则正文、个人默认和任务约定。','Includes folders, rule text, personal defaults and task rules.'))}
     <div class="tc-actions">${button('rulesExport','',L('导出守则','Export rules'),'Download') +
     button('rulesImport','',L('补回守则','Restore rules'),'Upload')}</div></div>`;
   }

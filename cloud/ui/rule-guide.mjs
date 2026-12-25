@@ -1,6 +1,7 @@
 // Only the reviewed public manifest is bundled. Private overrides live in the account.
 import guide from '../work-rules.json' with { type: 'json' };
 export { rankRules } from '../rule-search.mjs';
+export { ruleTree } from '../rule-tree.mjs';
 
 export const modes = {
   explain: ['只解释', 'Explain', 'Investigate read-only. Cite evidence and open questions. Do not edit, build or deploy.'],

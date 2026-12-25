@@ -6,9 +6,10 @@ const limit = 1024 * 1024;
 const fields = ['mode', 'agent', 'domain', 'note'];
 const secrets = /(?:api[_ -]?key|access[_ -]?key|token|secret|password|passwd|authorization|密码|密钥|令牌|口令)["']?\s*[:=：]\s*\S|\bbearer\s+\S|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:sk-|github_pat_|gh[pousr]_|xox[baprs]-)[\w-]{8,}|https?:\/\/[^/\s@]+:[^/\s@]+@/i;
 
-function shape(value, keys) {
+function shape(value, keys, optional = []) {
   requireThat(value && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).length === keys.length && keys.every(k => Object.hasOwn(value, k)));
+    && keys.every(k => Object.hasOwn(value, k))
+    && Object.keys(value).every(k => keys.includes(k) || optional.includes(k)));
 }
 
 function checkProjectId(id) {
@@ -36,26 +37,69 @@ function entry(row) {
   return { projectId, ...normalizeDevRule(rule) };
 }
 
-const categoryKey = name => name.normalize('NFKC').toLowerCase();
+// IDs never contain a slash, so names containing slashes still have an unambiguous parent.
+const categoryKey = (parentId, name) => (parentId || '') + '/' + name.normalize('NFKC').toLowerCase();
 function categories(items) {
-  requireThat(Array.isArray(items) && items.length <= 60, 422, '最多保存 60 个分类。');
-  const ids = new Set(), names = new Set();
-  return items.map(item => {
-    shape(item, ['id', 'name', 'text']);
-    const { id, text } = item;
+  requireThat(Array.isArray(items), 422, '请检查守则列表格式。');
+  requireThat(items.length <= 500, 422, '目录和守则合计最多 500 项。');
+  const byId = new Map(), names = new Set();
+  const rows = items.map(item => {
+    shape(item, ['id', 'name', 'text'], ['parentId', 'folder']);
+    const { id, text, parentId = '', folder = false } = item;
     requireThat(typeof id === 'string' && /^(ui|architecture|automation|security|script|[0-9a-f]{32})$/.test(id));
+    requireThat(typeof parentId === 'string' && typeof folder === 'boolean');
     requireThat(typeof item.name === 'string' && !/[\0\r\n]/.test(item.name));
-    const name = item.name.trim(), key = categoryKey(name);
+    const name = item.name.trim(), key = categoryKey(parentId, name);
     requireThat(name && name.length <= 36, 422, '请填写不超过 36 字的分类名称。');
-    requireThat(!ids.has(id) && !names.has(key), 422, '分类编号或名称重复。');
-    requireThat(typeof text === 'string' && text.trim() && text.length <= 12000 && !text.includes('\0'),
-      422, '规则正文不能为空或超过 12000 字。');
+    requireThat(!byId.has(id), 422, '分类或守则编号重复。');
+    requireThat(!names.has(key), 422, '同一层级下已有这个名称，请换一个名称。');
+    if (folder) requireThat(text === '', 422, '纯目录不能包含正文，请先将正文保存为守则。');
+    else requireThat(typeof text === 'string' && text.trim() && text.length <= 12000 && !text.includes('\0'),
+      422, '守则正文不能为空或超过 12000 字。');
     // Keep examples, indentation and line breaks intact for direct copying.
     requireThat(!secrets.test(name) && !secrets.test(text), 422, '请移除规则中的凭据。');
-    ids.add(id);
+    byId.set(id, parentId);
     names.add(key);
-    return { id, name, text };
+    return { ...item, name };
   });
+  // The submitted ordering controls display, not ancestry. A child can precede its parent.
+  for (const row of rows) {
+    const seen = new Set();
+    for (let id = row.id; id; id = byId.get(id)) {
+      requireThat(byId.has(id), 422, '找不到上级分类，请重新选择。');
+      requireThat(!seen.has(id), 422, '不能将分类放到自身或其子分类下。');
+      seen.add(id);
+      requireThat(seen.size <= 8, 422, '目录和守则最多嵌套 8 层（含顶层）。');
+    }
+  }
+  return rows;
+}
+
+function mergeCategories(current, items) {
+  const backup = categories(items);
+  const source = new Map(backup.map(row => [row.id, row]));
+  // Preserve renamed and moved nodes by ID. If only the name matches under
+  // the resolved parent, route descendants to that existing node instead.
+  const targets = new Map(current.map(row => [row.id, row.id]));
+  const names = new Map(current.map(row => [categoryKey(row.parentId, row.name), row.id]));
+  const additions = new Map();
+  function resolve(id) {
+    if (!id) return '';
+    if (targets.has(id)) return targets.get(id);
+    const row = source.get(id);
+    const parentId = resolve(row.parentId);
+    const key = categoryKey(parentId, row.name);
+    if (!names.has(key)) {
+      additions.set(id, parentId ? { ...row, parentId } : row);
+      names.set(key, id);
+    }
+    targets.set(id, names.get(key));
+    return targets.get(id);
+  }
+  for (const row of backup) resolve(row.id);
+  const extra = backup.map(row => additions.get(row.id)).filter(Boolean);
+  // Moving a parent locally can make two independently valid trees too deep when combined.
+  return categories(current.concat(extra));
 }
 
 export class DevRules {
@@ -123,16 +167,14 @@ export class DevRules {
       }
       if (backup.categories != null) {
         const current = view.categories ?? [];
-        const extra = categories(backup.categories).filter(item => !current.some(old =>
-          old.id === item.id || categoryKey(old.name) === categoryKey(item.name)));
-        requireThat(current.length + extra.length <= 60, 422, '合并后超过 60 个分类。');
-        view.categories = current.concat(extra);
-        imported += extra.length;
+        view.categories = mergeCategories(current, backup.categories);
+        imported += view.categories.length - current.length;
       }
     }
     view.entries = [...rules.values()];
     view.revision++;
-    requireThat(new TextEncoder().encode(JSON.stringify(view)).length <= limit, 413, '个人守则超出容量。');
+    requireThat(new TextEncoder().encode(JSON.stringify(view)).length <= limit, 413,
+      '个人守则总容量超过 1 MB，请精简正文或删除不再使用的守则。');
     if (previousCategories !== view.categories)
       this.db('INSERT OR REPLACE INTO dev_categories VALUES(1,?)', JSON.stringify(view.categories));
     this.db('INSERT OR REPLACE INTO dev_rules VALUES(1,?,?)', view.revision, JSON.stringify(view.entries));
@@ -149,7 +191,7 @@ export class DevRules {
       requireThat(request.method === 'POST', 405);
       requireThat(request.headers.get('Content-Type')?.split(';')[0].trim() === 'application/json', 415);
       const bytes = await readDocument(request, 2 * limit);
-      requireThat(bytes, 413);
+      requireThat(bytes, 413, '提交内容过大，请精简后重试。个人守则总容量上限为 1 MB。');
       let x, raw;
       try {
         raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);

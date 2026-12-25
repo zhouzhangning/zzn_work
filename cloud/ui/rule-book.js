@@ -17,50 +17,77 @@ function createRuleBook({ load, save, manage }) {
       '先明确运行环境、输入、输出和失败条件。优先使用现有依赖，脚本可重复运行。\n批量修改先预演，列出影响范围。保留原文件，未经确认不覆盖或删除。\n支持中文、空格路径和异常输入，错误要能定位，日志不记录密钥。\n用临时样例验证正常、空输入、失败和重跑，给出可直接使用的命令和恢复办法。',
       'Identify runtime, inputs, outputs and failure conditions. Reuse existing dependencies. Make reruns safe.\nPreview bulk changes. Preserve originals and confirm replacements or deletions.\nHandle Unicode, spaces and invalid input. Report actionable errors without recording secrets.\nTest normal, empty, failure and retry cases. Provide commands and recovery steps.')],
   ].map(([id,name,text]) => ({id,name,text}));
-  let doc, selected = '', draft, problem = '', filter = '', readId = 0, busy = false;
-  const templates = (data) => data?.categories ?? starter;
-  const items = () => templates(doc);
-  const matches = () => RuleGuide.rankRules(items(), filter);
-  const existing = () => items().find(r => r.id === selected);
-  const dirty = () => !!draft && (!existing() || draft.name !== existing().name || draft.text !== existing().text);
+  let doc, tree, selected = '', draft, problem = '', filter = '', readId = 0, busy = false;
+  const folded = new Set();
+  const items = () => doc?.categories ?? starter;
+  const templates = data => (doc && data === doc ? tree : RuleGuide.ruleTree(data?.categories ?? starter))
+    .rows.filter(({item}) => !item.folder).map(({item, path}) => ({...item, name:path}));
+  const matches = () => tree.search(filter);
+  const current = () => tree?.byId.get(selected);
+  const existing = () => current()?.item;
+  const dirty = () => !!draft && (!existing() || draft.name !== existing().name || draft.text !== existing().text
+    || (draft.parentId || '') !== (existing().parentId || ''));
   const active = () => tab === 8 && mine() && !loginMode && !reviewing && !storageError;
   const action = (op,label,icon='',cls='btn',id='') => B('rule:'+op+(id?':'+id:''),label,icon,cls);
-  const canLeave = () => !dirty() || confirm(L('放弃当前分类未保存的修改？','Discard unsaved edits?'));
-  const reset = () => { readId++; doc = draft = null; problem = selected = filter = ''; };
+  const canLeave = () => !dirty() || confirm(L('放弃当前未保存的修改？','Discard unsaved edits?'));
+  const reset = () => { readId++; doc = draft = tree = null; problem = selected = filter = ''; folded.clear(); };
   function selectItem(item) {
     selected = item?.id || '';
     draft = item && {...item};
+    for (const id of current()?.ancestors || []) folded.delete(id);
     problem = '';
+  }
+  function setDocument(data) {
+    doc = data;
+    tree = RuleGuide.ruleTree(items());
+    for (const id of folded) if (!tree.byId.get(id)?.count) folded.delete(id);
   }
   function update(data) {
     if (dirty() || data.account !== actor || (doc && data.revision < doc.revision)) return;
-    doc = data;
+    setDocument(data);
     const results = matches();
     selectItem(results.find(({item}) => item.id === selected)?.item || results[0]?.item);
   }
   async function refresh() {
     const key = ++readId, serial = viewSerial;
-    const current = () => key === readId && serial === viewSerial && mine();
+    const currentRead = () => key === readId && serial === viewSerial && mine();
     try {
       const data = await load();
-      if (!current() || dirty()) return;
+      if (!currentRead() || dirty() || busy) return;
       if (doc && data.revision === doc.revision && !problem) return;
       update(data);
     } catch(e) {
-      if (!current()) return;
+      if (!currentRead()) return;
       problem = e.message;
     }
     if (active()) render();
   }
+
+  function entryButton(row, searchResult) {
+    const { item, path, count } = row;
+    const labels = {name:L('名称','Name'),alias:L('相关','Related'),text:L('正文','Text')};
+    const hint = searchResult?.match ? labels[searchResult.reason] + ' · ' + searchResult.match : '';
+    const detail = searchResult && (row.depth ? path : hint);
+    return `<button type="button" class="rb-row nav ${selected===item.id?'on':''}" data-a="rule:pick:${item.id}"
+        title="${E(path)}" aria-pressed="${selected===item.id}">
+      ${I(item.folder?'Folder':'FileText',16)}<span class="clip">${E(item.name)}</span>
+      ${count ? `<small>${count}</small>` : ''}
+      ${detail ? `<small class="rb-path">${E(detail)}</small>` : ''}</button>`;
+  }
   function list(results = matches()) {
-    const labels = {name:L('分类','Name'),alias:L('相关','Related'),text:L('正文','Text')};
-    const searching = !!filter.trim();
-    return `<div class="rb-count" role="status">${searching ? L('推荐','Suggested') : L('全部分类','Categories')} · ${results.length}</div>` +
-      results.map(({item, reason, match}) =>
-        `<button type="button" class="rb-row nav ${selected===item.id?'on':''}" data-a="rule:pick:${item.id}" aria-pressed="${selected===item.id}">
-        ${I('FileText',16)}<span class="clip">${E(item.name)}</span>
-        ${searching && match ? `<small>${labels[reason]} · ${E(match)}</small>` : ''}</button>`
-      ).join('');
+    const searching = !!filter.trim(), expandable = tree.rows.some(row => row.count);
+    const control = searching || !expandable ? '' : folded.size
+      ? action('expand', L('全部展开','Expand all'), '', 'tbtn')
+      : action('collapse', L('全部收起','Collapse all'), '', 'tbtn');
+    const header = `<div class="rb-count apart"><span role="status">${searching ? L('搜索结果','Results') : L('全部分类','All categories')} · ${results.length}</span>${control}</div>`;
+    if (searching) return header + results.map(r => entryButton(tree.byId.get(r.item.id), r)).join('');
+    return header + tree.rows.filter(row => !row.ancestors.some(id=>folded.has(id))).map(row => {
+      const { item, depth, count } = row, open = !folded.has(item.id);
+      const toggle = count ? `<button type="button" class="rb-toggle" data-a="rule:toggle:${item.id}"
+          aria-label="${open?L('收起','Collapse'):L('展开','Expand')} ${E(item.name)}" aria-expanded="${open}">
+          ${I(open?'ChevronDown':'ChevronRight',15)}</button>` : (depth ? '<span class="rb-guide"></span>' : '<span></span>');
+      return `<div class="rb-branch" style="--depth:${depth}">${toggle}${entryButton(row)}</div>`;
+    }).join('');
   }
   function search(value) {
     filter = value;
@@ -72,29 +99,57 @@ function createRuleBook({ load, save, manage }) {
     }
     $('rbRows').innerHTML = list(results);
     $('rbRows').scrollTop = 0;
+    if (!filter.trim()) revealSelection();
   }
   function hits(query) {
     if (!query || !doc || doc.account !== actor || !mine() || reviewing || !canUse(8)) return '';
-    return RuleGuide.rankRules(items(), query.slice(0,100)).slice(0,4).map(({item}) =>
-      B('rule:open:'+item.id, I('BookOpen') + '<span class="clip grow">' + E(item.name) +
-        '</span>' + grey(L('AI 守则','AI rules')), '', 'pick')
-    ).join('');
+    return tree.search(query.slice(0,100)).slice(0,4).map(({item}) => {
+      const path = tree.byId.get(item.id).path;
+      return B('rule:open:'+item.id, I(item.folder?'Folder':'BookOpen') + '<span class="clip grow" title="' + E(path) + '">' + E(path) +
+        '</span>' + grey(L('AI 守则','AI rules')), '', 'pick');
+    }).join('');
   }
-  const status = () => dirty() ? L('尚未保存','Unsaved') : doc.categories == null ? L('预置模板','Starter template') : L('已同步','Synced');
+  function status() {
+    if (draft.text.length > 12000) return L('正文超过 12000 字，请分篇保存。','Over 12,000 characters. Split into separate rules.');
+    return dirty() ? L('尚未保存','Unsaved') : doc.categories == null ? L('预置模板','Starter template') : L('已同步','Synced');
+  }
+  function parentPicker() {
+    const option = (id, name) => `<option value="${id}" ${(draft.parentId || '')===id?'selected':''}>${E(name)}</option>`;
+    return `<label class="rb-parent">${L('上级分类','Parent')}
+      <select id="rbParent">${option('',L('全部分类','All categories'))}
+        ${tree.parents(selected).map(row => option(row.item.id,row.path)).join('')}
+      </select></label>`;
+  }
+  function folderContents() {
+    if (!existing()) return `<p class="rb-tip">${L('保存分类后，可以在里面添加子分类和守则。','Save this category to start adding subcategories and rules.')}</p>`;
+    const children = tree.rows.filter(row => row.item.parentId===selected);
+    return children.length
+      ? `<div class="rb-children">${children.map(row=>entryButton(row)).join('')}</div>`
+      : `<p class="rb-tip">${L('这个分类还是空的。','This category is empty.')}</p>`;
+  }
   function editor() {
-    if (!draft) return empty(filter.trim() ? L('没有匹配的守则，换个词试试。','No matches. Try another keyword.') : L('新建分类，写下常用守则。','Create a category to get started.'));
-    if(!canUse(8,2))return `<section class="rb-editor panel"><div class="ar-line"><h2>${E(draft.name)}</h2></div><p class="pre">${E(draft.text)}</p></section>`;
+    if (!draft) return empty(filter.trim() ? L('没有匹配的守则，换个词试试。','No matches. Try another keyword.') : L('新建分类或守则，开始整理。','Create a category or rule to get started.'));
+    if (!canUse(8,2)) return `<section class="rb-editor panel"><h2 class="pre">${E(current().path)}</h2>
+      ${draft.folder ? folderContents() : `<p class="pre">${E(draft.text)}</p>`}</section>`;
+    const label = draft.folder ? L('分类名称','Category name') : L('守则名称','Rule name');
+    const nested = existing() && current().depth < 7 ? `<div class="row wrap rb-add">
+      ${action('folder',L('新建子分类','Subcategory'),'Folder','quiet',selected)}
+      ${action('new',L('添加子守则','Child rule'),'Plus','quiet',selected)}</div>` : '';
+    const remove = existing() && !current().count
+      ? action('delete',draft.folder?L('删除分类','Delete category'):L('删除守则','Delete rule'),'', 'quiet') : '';
     return `<section class="rb-editor panel">
       <div class="rb-line">
-        <input id="rbName" aria-label="${L('分类名称','Category name')}" maxlength="36" placeholder="${L('分类名称','Category name')}" value="${E(draft.name)}">
-        ${action('copy',L('复制守则','Copy rules'),'Copy','btn primary')}
+        ${draft.folder ? I('Folder',20) : ''}
+        <input id="rbName" aria-label="${label}" maxlength="36" placeholder="${label}" value="${E(draft.name)}">
+        ${draft.folder ? '' : action('copy',L('复制守则','Copy rules'),'Copy','btn primary')}
       </div>
-      <textarea id="rbText" maxlength="12000" spellcheck="false" aria-label="${L('守则正文','Rule text')}"
-        placeholder="${L('直接写下你希望 AI 遵守的要求…','Write the instructions you want your AI to follow…')}">${E(draft.text)}</textarea>
-      <div class="rb-line">
-        <span class="small" id="rbStatus" aria-live="polite">${status()}</span>
+      <div class="rb-line rb-location">${parentPicker()}${nested}</div>
+      ${draft.folder ? folderContents() : `<textarea id="rbText" spellcheck="false" aria-label="${L('守则正文','Rule text')}"
+        placeholder="${L('直接写下你希望 AI 遵守的要求…','Write the instructions you want your AI to follow…')}"></textarea>`}
+      <div class="rb-line rb-foot">
+        <span class="small"><span id="rbStatus" aria-live="polite">${status()}</span>${draft.folder?'':'<span id="rbLength"></span>'}</span>
         <div class="row wrap">
-          ${existing() ? action('delete',L('删除分类','Delete'),'', 'quiet') : ''}
+          ${remove}
           ${action('cancel',L('取消修改','Cancel'),'', 'quiet rb-undo')}
           <button type="button" class="btn" id="rbSave" data-a="rule:save" ${dirty()?'':'disabled'}>${L('保存修改','Save changes')}</button>
         </div>
@@ -111,44 +166,55 @@ function createRuleBook({ load, save, manage }) {
     return `<div class="rb-page">
       <div class="apart heading"><h1>${labels[8]}</h1><div class="row wrap">
       ${action('settings',L('任务默认设置','Task defaults'),'','quiet')}
-      ${action('new',L('新增分类','New category'),'Plus')}</div></div>
+      ${action('folder',L('新建分类','New category'),'Folder')}
+      ${action('new',L('新建守则','New rule'),'Plus')}</div></div>
       ${warning}
       <div class="rb-grid">
       <section class="panel rb-list" aria-label="${L('守则分类','Categories')}">
-      <label class="rb-search">${I('Search',16)}<input type="search" id="rbFilter" maxlength="100" autocomplete="off" aria-label="${L('搜索守则','Search rules')}" placeholder="${L('搜前端、架构、脚本、设计…','Search UI, scripts, design…')}" value="${E(filter)}"></label>
+      <label class="rb-search">${I('Search',16)}<input type="search" id="rbFilter" maxlength="100" autocomplete="off" aria-label="${L('搜索守则','Search rules')}" placeholder="${L('搜索分类、守则和正文','Search categories and rules')}" value="${E(filter)}"></label>
       <div id="rbRows">${list()}</div></section>
       <div id="rbEditorMount">${editor()}</div></div>
-      <p class="tc-note">${L('仅自己可见。保存后可在其他电脑使用。请勿写入密码、密钥或客户资料。','Private. Save to use across devices. Omit credentials and client information.')}</p></div>`;
+      <div class="rb-notes apart wrap"><p class="tc-note">${L('仅自己可见。保存后可在其他电脑使用。请勿写入密码、密钥或客户资料。','Private. Save to use across devices. Omit credentials and client information.')}</p>
+      <span class="small">${L('已用','Used')} ${Math.ceil(new TextEncoder().encode(JSON.stringify(doc)).length / 1024)} KB / 1 MB</span></div></div>`;
   }
   function changed() {
     const save = $('rbSave');
     if (!save) return;
-    save.disabled = busy || !dirty();
+    save.disabled = busy || !dirty() || draft.text.length>12000;
     const undo = document.querySelector('.rb-undo');
     if (undo) undo.hidden = !dirty();
     $('rbStatus').textContent = status();
+    if ($('rbLength')) $('rbLength').textContent = ' · ' + draft.text.length + ' / 12000';
+    $('rbParent').title = $('rbParent').selectedOptions[0].textContent;
+  }
+  function revealSelection() {
+    const list = $('rbRows'), row = list.querySelector('.on');
+    if (!row) return;
+    const rect = row.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+    const top = bounds.top + list.querySelector('.rb-count').offsetHeight;
+    if (rect.bottom > bounds.bottom) list.scrollTop += rect.bottom - bounds.bottom;
+    else if (rect.top < top) list.scrollTop -= top - rect.top;
   }
   function mounted() {
-    if (!active() || !draft || !$('rbText')) return;
-    // textarea HTML strips an initial newline. Set the exact value from the saved text.
-    $('rbText').value = draft.text;
-    const row = $('rbRows').querySelector('.on');
-    if (row && !$('rbFilter').matches(':focus')) {
-      const bottom = row.getBoundingClientRect().bottom - $('rbRows').getBoundingClientRect().bottom;
-      if (bottom > 0) $('rbRows').scrollTop += bottom;
-    }
+    if (!active() || !draft || !$('rbRows')) return;
+    // Preserve initial newlines as well as indentation.
+    if ($('rbText')) $('rbText').value = draft.text;
+    if (!$('rbFilter').matches(':focus')) revealSelection();
     changed();
   }
   document.addEventListener('input', ev => {
-    if (!active() || !doc) return;
+    if (!active() || !doc || busy) return;
     const {id,value} = ev.target;
     if (id === 'rbFilter') return search(value);
-    if (!draft || !['rbName','rbText'].includes(id)) return;
-    draft[id==='rbName'?'name':'text'] = value;
+    if (!draft || !canUse(8,2)) return;
+    if (id === 'rbParent') draft.parentId = value;
+    else if (id === 'rbName') draft.name = value;
+    else if (id === 'rbText') draft.text = value;
+    else return;
     changed();
   });
   document.addEventListener('keydown', ev => {
-    if (active() && doc && !dialog.open && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase()==='s') {
+    if (active() && doc && canUse(8,2) && !dialog.open && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase()==='s') {
       ev.preventDefault();
       if (dirty()) act('save');
     }
@@ -157,72 +223,105 @@ function createRuleBook({ load, save, manage }) {
     if (dirty()) { ev.preventDefault(); ev.returnValue = ''; }
   });
   window.addEventListener('focus', () => {
-    if (active() && doc && !dirty() && !pendingSave && !dialog.open && !['rbText','rbName','rbFilter'].includes(document.activeElement?.id)) refresh();
+    if (active() && doc && !dirty() && !pendingSave && !dialog.open && !document.activeElement?.closest('.rb-page')) refresh();
   });
   async function persist(remove=false) {
-    if (!draft || !doc || doc.account!==actor) return;
-    const name = draft.name.trim();
-    if (!remove && (!name || !draft.text.trim())) return tell(L('请填写分类名称和正文。','Enter a category name and text.'));
-    if (!remove && items().some(r=>r.id!==selected && r.name.toLowerCase()===name.toLowerCase()))
-      return tell(L('分类名称已存在。','Category name already in use.'));
-    if (remove && !confirm(L('确认删除分类及其正文？','Delete this category and its text?') + '\n'+existing().name)) return;
+    if (!draft || !doc || doc.account!==actor || !canUse(8,2)) return;
+    const name = draft.name.trim(), parentId = draft.parentId || '';
+    if (remove) {
+      if (!existing() || current().count) return;
+      if (!confirm(L('确认删除此项？','Delete this item?') + '\n' + current().path)) return;
+    } else {
+      if (!name) return tell(L('请填写名称。','Enter a name.'));
+      if (!draft.folder && !draft.text.trim()) return tell(L('请填写守则正文。','Enter the rule text.'));
+      if (draft.text.length > 12000) return tell(status());
+      const fold = s => s.normalize('NFKC').toLowerCase();
+      if (items().some(r=>r.id!==selected && (r.parentId||'')===parentId && fold(r.name)===fold(name)))
+        return tell(L('同一分类下已有这个名称。','This name is already used in this category.'));
+    }
     const row = {...draft, name};
+    if (!parentId) delete row.parentId;
     const categories = remove ? items().filter(x=>x.id!==selected) :
       existing() ? items().map(x=>x.id===selected?row:x) : [...items(),row];
+    const next = remove ? existing().parentId : selected;
     const serial = viewSerial;
     busy = true;
     readId++;
-    $('rbText').readOnly = $('rbName').readOnly = true;
+    $('rbFilter').readOnly = $('rbName').readOnly = $('rbParent').disabled = true;
+    if ($('rbText')) $('rbText').readOnly = true;
     changed();
     try {
       const result = await save({op:'categories', revision:doc.revision, categories});
       if (!result || serial!==viewSerial) return;
-      doc = result;
-      selectItem(existing() || items()[0]);
+      setDocument(result);
+      selectItem(tree.byId.get(next)?.item || tree.rows[0]?.item);
       filter = '';
       tell(remove ? L('已删除','Deleted') : L('已保存','Saved'));
     } catch(e) {
-      if (serial === viewSerial) problem = e.message + ' ' + L('当前输入已保留，可先复制。','Your edits are kept. Copy before reloading.');
+      if (serial === viewSerial) problem = e.message + ' ' + L('已保留当前输入。','Your edits are kept.');
     } finally {
       busy = false;
       if (active()) render();
     }
   }
+  function toggle(op,id) {
+    const box = $('rbRows'), top = box.scrollTop;
+    if (op==='expand') folded.clear();
+    else if (op==='collapse') {
+      for (const row of tree.rows) if (row.count) folded.add(row.item.id);
+    } else if (folded.has(id)) folded.delete(id);
+    else folded.add(id);
+    box.innerHTML = list();
+    box.scrollTop = top;
+    const button = op==='toggle' ? box.querySelector(`[data-a="rule:toggle:${id}"]`) : box.querySelector('.rb-count button');
+    button?.focus({preventScroll:true});
+  }
   async function act(op,id) {
+    if (busy || pendingSave) return;
     if (op === 'open' && doc?.account === actor && canUse(8) && $('query') && dialog.open) {
-      const item = items().find(row => row.id === id);
+      const item = tree.byId.get(id)?.item;
       if (!item || (id !== selected && !canLeave())) return;
-      filter = $('query').value.trim().slice(0,100);
+      filter = '';
       if (id !== selected) selectItem(item);
+      for (const ancestor of current().ancestors) folded.delete(ancestor);
       dialog.close();
       return go(8);
     }
-    if (!active() || pendingSave || busy) return;
+    if (!active()) return;
     if (op==='reload' && canLeave()) { const key=selected; reset(); selected=key; render(); return; }
     if (!doc || doc.account!==actor) return;
+    if (['toggle','collapse','expand'].includes(op)) return toggle(op,id);
     if (op==='copy') {
       if (!draft?.text.trim()) return tell(L('请先填写守则。','Write the rules first.'));
       return copy(draft.text);
     }
     if (op==='settings') {
-      if (dirty()) return tell(L('请先保存分类。','Save the category first.'));
+      if (dirty()) return tell(L('请先保存修改。','Save your edits first.'));
       return manage(doc);
     }
     if (op==='save') return persist();
     if (op==='delete') return persist(true);
+    const adding = op==='new' || op==='folder';
     if (op==='cancel') {
-      const results = matches();
-      selectItem(results.find(r=>r.item.id===selected)?.item || results[0]?.item);
-    }
-    else if (op==='new') {
+      selectItem(existing() || tree.byId.get(draft.parentId)?.item || matches()[0]?.item);
+    } else if (adding) {
+      if (items().length>=500) return tell(L('分类和守则合计最多 500 项。','Limit of 500 categories and rules.'));
+      // New categories start at the root. Keep adding rules to the current branch.
+      const branch = existing()?.folder || current()?.count ? selected : draft?.parentId || '';
+      const parentId = id || (op==='folder' ? '' : branch);
+      if (tree.byId.get(parentId)?.depth>=7) return tell(L('最多 8 层，请选择上一级分类。','Limit of eight levels. Choose a parent higher up.'));
       if (!canLeave()) return;
-      if (items().length>=60) return tell(L('最多保存 60 个分类。','Limit of 60 categories.'));
-      selectItem({id:crypto.randomUUID().replaceAll('-',''),name:'',text:''});
+      selectItem({id:crypto.randomUUID().replaceAll('-',''),name:'',text:'',parentId,...(op==='folder'?{folder:true}:{})});
       filter='';
-    } else if (op==='pick' && id!==selected && canLeave()) selectItem(items().find(r=>r.id===id));
-    else return;
+    } else if (op==='pick') {
+      const row = tree.byId.get(id);
+      if (!row || (id!==selected && !canLeave())) return;
+      if (id!==selected) selectItem(row.item);
+      folded.delete(id);
+      filter='';
+    } else return;
     render();
-    if (op==='new') $('rbName')?.focus();
+    if (adding) $('rbName')?.focus();
   }
   return {view,act,reset,mounted,dirty,canLeave,update,templates,hits,refresh};
 }

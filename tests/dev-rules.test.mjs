@@ -181,7 +181,7 @@ test('personal rule categories preserve code and order, reject stale writes and 
 test('categories reject duplicates, credentials and oversize documents without partial writes', async t => {
   const { a } = await setup(t);
   const row = { id: 'security', name: '安全检查', text: '请勿粘贴密码或密钥。' };
-  const items = Array.from({ length: 61 }, (_, i) =>
+  const items = Array.from({ length: 501 }, (_, i) =>
     ({ ...row, id: i.toString(16).padStart(32, '0'), name: String(i) }));
   for (const invalid of [
     null, {}, items, [{ ...row, id: '' }], [{ ...row, id: 'bad' }], [{ ...row, command: 'run' }],
@@ -198,6 +198,80 @@ test('categories reject duplicates, credentials and oversize documents without p
   const invalid = { ...before, entries: [{ ...base, projectId: '' }], categories: [row, row] };
   assert.equal((await a.post(restore(0, invalid))).status, 422);
   assert.deepEqual(await ok(a.call()), before);
-  assert.equal((await ok(a.post(categories(0, items.slice(0, 60))))).categories.length, 60);
-  assert.equal((await a.post(restore(1, { ...before, categories: [row] }))).status, 422);
+  assert.equal((await ok(a.post(categories(0, items.slice(0, 500))))).categories.length, 500);
+  const excessive = await a.post(restore(1, { ...before, categories: [row] }));
+  assert.equal(excessive.status, 422);
+  assert.match((await excessive.json()).error, /500/);
+  assert.equal((await ok(a.call())).revision, 1);
+  const half = await ok(a.post(categories(1, large.slice(0, 15))));
+  const overflow = await a.post(restore(2, { ...before, categories: large.slice(15) }));
+  assert.equal(overflow.status, 413);
+  assert.match((await overflow.json()).error, /1 MB/);
+  assert.deepEqual(await ok(a.call()), half);
+});
+
+test('a private rule tree accepts nested rules and folders in any order and rejects invalid ancestry', async t => {
+  const { a, b, member, restart } = await setup(t);
+  const ui = { id: 'ui', name: '网站 UI', text: '保留样式' };
+  const skill = { id: 'architecture', name: 'Skill', folder: true, text: '', parentId: '' };
+  const child = { id: 'script', parentId: ui.id, name: 'Forms', text: '  校验输入\n' };
+  const other = { ...child, id: 'automation', parentId: skill.id };
+  const nested = { ...child, id: 'security', parentId: child.id, name: '字段规则' };
+  const tree = [nested, other, child, skill, ui];
+  const saved = await ok(a.post(categories(0, tree)));
+  assert.deepEqual(saved.categories, tree);
+  await restart();
+  assert.deepEqual(await ok(b.call()), saved);
+  assert.equal((await ok(member.call())).categories, null);
+  assert.equal((await member.post(restore(0, saved))).status, 403);
+  assert.equal((await b.post(categories(0, [ui]))).status, 409);
+  for (const bad of [
+    [child], [{ ...ui, parentId: ui.id }], [child, { ...ui, parentId: child.id }],
+    [ui, child, { ...other, parentId: ui.id, name: ' ＦＯＲＭＳ ' }],
+    [ui, { ...child, id: ui.id }], [{ ...ui, parentId: null }], [{ ...ui, folder: 'true' }],
+    [{ ...ui, folder: true }], [{ ...skill, text: ' ' }], [{ ...skill, folder: false }],
+    [{ ...skill, name: 'API_KEY=example' }], [ui, { ...child, text: 'password=example' }],
+  ]) assert.equal((await a.post(categories(1, bad))).status, 422);
+  assert.deepEqual(await ok(a.call()), saved);
+
+  const id = n => n.toString(16).padStart(32, '0');
+  const chain = Array.from({ length: 9 }, (_, i) => ({
+    ...skill, id: id(i), parentId: i ? id(i - 1) : '', name: '第' + (i + 1) + '层',
+  }));
+  const deepest = await ok(a.post(categories(1, chain.slice(0, 8))));
+  assert.equal((await a.post(categories(2, chain))).status, 422);
+  const backup = {
+    ...saved, entries: [{ ...base, projectId: '' }],
+    categories: [{ ...chain[7], parentId: '' }, chain[8]],
+  };
+  // The imported two-layer subtree is valid alone, but would create a ninth layer here.
+  const tooDeep = await a.post(restore(2, backup));
+  assert.equal(tooDeep.status, 422);
+  assert.match((await tooDeep.json()).error, /8 层/);
+  assert.equal((await a.post(restore(2, { ...backup, categories: [child] }))).status, 422);
+  assert.deepEqual(await ok(a.call()), deepest);
+});
+
+test('restoring a tree follows moved IDs first, then matches names inside the remapped parent', async t => {
+  const { a } = await setup(t);
+  const skill = { id: 'architecture', name: 'Skill', text: '', folder: true };
+  const ui = { id: 'ui', parentId: skill.id, name: '组件样式', text: '本机新正文' };
+  const namesake = { id: 'script', name: '网站 UI', text: '新建的另一项' };
+  const deploy = { id: 'security', parentId: skill.id, name: '发布', text: '保留本地约定' };
+  const current = [skill, ui, namesake, deploy];
+  const saved = await ok(a.post(categories(0, current)));
+  const oldUi = { id: 'ui', name: '网站 UI', text: '已过期' };
+  const oldSkill = { ...skill, id: 'a'.repeat(32), name: 'ＳＫＩＬＬ' };
+  const oldDeploy = { ...deploy, id: 'automation', parentId: oldSkill.id, text: '旧发布约定' };
+  const detail = { id: 'b'.repeat(32), parentId: oldDeploy.id, name: '校验', text: '执行测试' };
+  const uiChild = { id: 'c'.repeat(32), parentId: oldUi.id, name: '发布', text: '预览页面' };
+  const backup = { ...saved, categories: [detail, uiChild, oldDeploy, oldUi, oldSkill] };
+  const command = restore(1, backup);
+  const result = await ok(a.post(command));
+  assert.equal(result.imported, 2);
+  assert.deepEqual(result.categories, [...current, { ...detail, parentId: deploy.id }, uiChild]);
+  assert.equal((await ok(a.post(command))).replayed, true);
+  const repeated = await ok(a.post(restore(2, backup)));
+  assert.equal(repeated.imported, 0);
+  assert.deepEqual(repeated.categories, result.categories);
 });
